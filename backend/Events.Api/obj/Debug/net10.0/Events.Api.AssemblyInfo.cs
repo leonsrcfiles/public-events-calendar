@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Events.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+dc8f1b4fbcf4e83bc6f9bd68310cb9d6bd6b0ff0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b0d26fda577dde6c9b997b9a48f44cd6dc1803ab")]
 [assembly: System.Reflection.AssemblyProductAttribute("Events.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Events.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

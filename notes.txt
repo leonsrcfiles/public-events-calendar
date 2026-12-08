@@ -1,9 +1,13 @@
 backend: 
 cd C:\Users\msmon\public-events-calendar\
+dotnet build backend/Events.Api
 dotnet run --project backend/Events.Api
 
 frontend:
 cd C:\Users\msmon\public-events-calendar\frontend
+npm install
+cd ..
+dotnet build backend/Events.Api
 npm run dev
 
 access:

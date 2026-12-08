@@ -1,0 +1,136 @@
+import { useState, type FormEvent } from 'react';
+import type { CalendarEvent, EventInputData } from '../api/events';
+import { CATEGORY_COLORS } from '../categories';
+
+type Props = {
+  /** Existing event to edit, or null to create a new one. */
+  event: CalendarEvent | null;
+  /** Pre-filled start date (YYYY-MM-DD) when creating from a calendar click. */
+  initialDate?: string;
+  knownCategories: string[];
+  onSave: (data: EventInputData) => Promise<void>;
+  onCancel: () => void;
+};
+
+// API times look like 2026-12-09T10:00:00; <input type="datetime-local"> wants 2026-12-09T10:00
+const toInputValue = (value: string | null | undefined) => (value ? value.slice(0, 16) : '');
+const toApiValue = (value: string) => (value ? `${value}:00` : null);
+
+export function EventForm({ event, initialDate, knownCategories, onSave, onCancel }: Props) {
+  const [title, setTitle] = useState(event?.title ?? '');
+  const [start, setStart] = useState(
+    toInputValue(event?.start) || (initialDate ? `${initialDate}T18:00` : ''),
+  );
+  const [end, setEnd] = useState(toInputValue(event?.end));
+  const [category, setCategory] = useState(event?.category ?? '');
+  const [color, setColor] = useState(event?.color ?? '#2563eb');
+  const [location, setLocation] = useState(event?.location ?? '');
+  const [description, setDescription] = useState(event?.description ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleCategoryChange(value: string) {
+    setCategory(value);
+    if (CATEGORY_COLORS[value]) setColor(CATEGORY_COLORS[value]);
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (end && end < start) {
+      setError('End time must be after the start time.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await onSave({
+        title: title.trim(),
+        start: toApiValue(start)!,
+        end: toApiValue(end),
+        category: category.trim(),
+        color,
+        location: location.trim(),
+        description: description.trim(),
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="event-form" onSubmit={handleSubmit}>
+      <h2>{event ? 'Edit event' : 'Add event'}</h2>
+
+      <label>
+        Title
+        <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
+      </label>
+
+      <div className="form-row">
+        <label>
+          Starts
+          <input
+            type="datetime-local"
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Ends (optional)
+          <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+        </label>
+      </div>
+
+      <div className="form-row">
+        <label>
+          Category
+          <input
+            list="event-categories"
+            value={category}
+            onChange={(e) => handleCategoryChange(e.target.value)}
+            maxLength={50}
+          />
+          <datalist id="event-categories">
+            {knownCategories.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </label>
+        <label className="color-field">
+          Color
+          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+        </label>
+      </div>
+
+      <label>
+        Location
+        <input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={300} />
+      </label>
+
+      <label>
+        Description
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={4}
+          maxLength={4000}
+        />
+      </label>
+
+      {error && <p className="form-error">{error}</p>}
+
+      <div className="form-actions">
+        <button type="button" className="secondary-button" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+        <button type="submit" className="primary-button" disabled={saving}>
+          {saving ? 'Saving…' : event ? 'Save changes' : 'Add event'}
+        </button>
+      </div>
+    </form>
+  );
+}

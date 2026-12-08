@@ -1,10 +1,5 @@
-
-import { useState } from 'react';
-import FullCalendar, {
-  type DateClickInfo,
-  type EventClickInfo,
-  type EventInput,
-} from '@fullcalendar/react';
+import { useEffect, useMemo, useState } from 'react';
+import FullCalendar, { type DateClickInfo, type EventClickInfo } from '@fullcalendar/react';
 import classicThemePlugin from '@fullcalendar/react/themes/classic';
 import dayGridPlugin from '@fullcalendar/react/daygrid';
 import listPlugin from '@fullcalendar/react/list';
@@ -12,93 +7,56 @@ import interactionPlugin from '@fullcalendar/react/interaction';
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import '@fullcalendar/react/themes/classic/palette.css';
+import { eventsApi, type CalendarEvent, type EventInputData } from './api/events';
+import { useAdmin } from './auth/adminContext';
+import { CATEGORY_COLORS } from './categories';
+import { EventForm } from './components/EventForm';
 import './App.css';
 
-type CalendarEvent = EventInput & {
-  id: string;
-  title: string;
-  start: string;
-  category: string;
-  description: string;
-  location: string;
-  color: string;
-};
+const ALL = 'All events';
 
-const events: CalendarEvent[] = [
-  {
-    id: '1',
-    title: 'Community Winter Market',
-    start: '2026-12-09T10:00:00',
-    category: 'Community',
-    description: 'Explore local vendors, handmade gifts, and seasonal treats.',
-    location: 'Downtown Community Center',
-    color: '#2563eb',
-  },
-  {
-    id: '2',
-    title: 'Holiday Volunteer Day',
-    start: '2026-12-12T09:00:00',
-    category: 'Volunteer',
-    description: 'Help organize donations and support local families.',
-    location: 'Community Food Bank',
-    color: '#059669',
-  },
-  {
-    id: '3',
-    title: 'Local Artists Showcase',
-    start: '2026-12-15T18:00:00',
-    category: 'Arts',
-    description: 'An evening celebrating local artists and creative work.',
-    location: 'Arts & Culture Center',
-    color: '#9333ea',
-  },
-  {
-    id: '4',
-    title: 'Neighborhood Run',
-    start: '2026-12-19T08:00:00',
-    category: 'Fitness',
-    description: 'A casual community run. All fitness levels welcome.',
-    location: 'Riverside Park',
-    color: '#ea580c',
-  },
-  {
-    id: '5',
-    title: 'Winter Craft Workshop',
-    start: '2026-12-21T13:00:00',
-    category: 'Arts',
-    description: 'Learn seasonal crafting techniques with local instructors.',
-    location: 'Public Library',
-    color: '#9333ea',
-  },
-  {
-    id: '6',
-    title: 'New Year Community Celebration',
-    start: '2026-12-31T19:00:00',
-    category: 'Community',
-    description: 'Celebrate the end of the year with your community.',
-    location: 'Town Square',
-    color: '#2563eb',
-  },
-];
-
-const categories = ['All events', 'Community', 'Arts', 'Volunteer', 'Fitness'];
+type FormState = { event: CalendarEvent | null; initialDate?: string } | null;
 
 function App() {
-  const [selectedCategory, setSelectedCategory] = useState('All events');
+  const admin = useAdmin();
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState(ALL);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [form, setForm] = useState<FormState>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    eventsApi
+      .list()
+      .then((data) => {
+        if (!cancelled) setEvents(data);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError("Couldn't load events. Please try again later.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const categories = useMemo(() => {
+    const fromEvents = events.map((e) => e.category).filter(Boolean);
+    return [...new Set([...Object.keys(CATEGORY_COLORS), ...fromEvents])];
+  }, [events]);
 
   const filteredEvents = events.filter(
-    (event) =>
-      selectedCategory === 'All events' ||
-      event.category === selectedCategory
+    (event) => selectedCategory === ALL || event.category === selectedCategory,
   );
 
   const upcomingEvents = [...filteredEvents]
-    .filter((event) => new Date(event.start) >= new Date())
-    .sort(
-      (a, b) =>
-        new Date(a.start).getTime() - new Date(b.start).getTime()
-    )
+    .filter((event) => new Date(event.end ?? event.start) >= new Date())
+    .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
     .slice(0, 5);
 
   function handleEventClick(info: EventClickInfo) {
@@ -107,7 +65,42 @@ function App() {
   }
 
   function handleDateClick(info: DateClickInfo) {
-    alert(`Selected date: ${info.dateStr}`);
+    if (admin.isAdmin) setForm({ event: null, initialDate: info.dateStr.slice(0, 10) });
+  }
+
+  async function handleSave(data: EventInputData) {
+    const token = await admin.getAccessToken();
+    const editing = form?.event;
+    const saved = editing
+      ? await eventsApi.update(editing.id, data, token)
+      : await eventsApi.create(data, token);
+
+    setEvents((current) =>
+      editing ? current.map((e) => (e.id === saved.id ? saved : e)) : [...current, saved],
+    );
+    setForm(null);
+    setSelectedEvent(saved);
+  }
+
+  async function handleDelete(event: CalendarEvent) {
+    if (!window.confirm(`Delete "${event.title}"? This can't be undone.`)) return;
+    setActionError(null);
+    try {
+      await eventsApi.remove(event.id, await admin.getAccessToken());
+      setEvents((current) => current.filter((e) => e.id !== event.id));
+      setSelectedEvent(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Delete failed.');
+    }
+  }
+
+  async function handleSignIn() {
+    setActionError(null);
+    try {
+      await admin.signIn();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Sign-in failed.');
+    }
   }
 
   function formatEventDate(date: string) {
@@ -133,8 +126,37 @@ function App() {
           <a href="#upcoming">Upcoming Events</a>
         </nav>
 
-        <span className="public-label">Public Calendar</span>
+        <div className="topbar-actions">
+          {admin.isAdmin && (
+            <button className="small-button" onClick={() => setForm({ event: null })}>
+              + Add event
+            </button>
+          )}
+          {admin.enabled && !admin.account && (
+            <button className="link-button" onClick={handleSignIn}>
+              Admin sign in
+            </button>
+          )}
+          {admin.account && (
+            <button className="link-button" onClick={() => void admin.signOut()}>
+              Sign out
+            </button>
+          )}
+          {!admin.account && <span className="public-label">Public Calendar</span>}
+        </div>
       </header>
+
+      {admin.account && !admin.isAdmin && (
+        <p className="admin-banner warning">
+          You're signed in as {admin.account.username}, but this account isn't an event admin.
+        </p>
+      )}
+      {admin.isAdmin && (
+        <p className="admin-banner">
+          Admin mode: click a date to add an event, or click an event to edit it.
+        </p>
+      )}
+      {actionError && <p className="admin-banner warning">{actionError}</p>}
 
       <main className="main-content">
         <section className="page-heading">
@@ -154,18 +176,14 @@ function App() {
                 <h2>Event Calendar</h2>
                 <p>Browse upcoming events and activities.</p>
               </div>
-              <span className="event-count">
-                {filteredEvents.length} events
-              </span>
+              <span className="event-count">{filteredEvents.length} events</span>
             </div>
 
             <div className="category-filters">
-              {categories.map((category) => (
+              {[ALL, ...categories].map((category) => (
                 <button
                   key={category}
-                  className={`category-button ${
-                    selectedCategory === category ? 'active' : ''
-                  }`}
+                  className={`category-button ${selectedCategory === category ? 'active' : ''}`}
                   onClick={() => setSelectedCategory(category)}
                 >
                   {category}
@@ -173,16 +191,23 @@ function App() {
               ))}
             </div>
 
+            {loadError && <p className="empty-state">{loadError}</p>}
+
             <FullCalendar
               plugins={[classicThemePlugin, dayGridPlugin, listPlugin, interactionPlugin]}
               initialView="dayGridMonth"
-              initialDate="2026-12-07"
               headerToolbar={{
                 left: 'prev,next today',
                 center: 'title',
                 right: 'dayGridMonth,listMonth',
               }}
-              events={filteredEvents}
+              events={filteredEvents.map((e) => ({
+                id: e.id,
+                title: e.title,
+                start: e.start,
+                end: e.end ?? undefined,
+                color: e.color,
+              }))}
               eventClick={handleEventClick}
               dateClick={handleDateClick}
               height="auto"
@@ -201,7 +226,7 @@ function App() {
             </div>
 
             <div className="upcoming-list">
-              {upcomingEvents.length === 0 && (
+              {!loading && upcomingEvents.length === 0 && (
                 <p className="empty-state">No upcoming events found.</p>
               )}
 
@@ -211,10 +236,7 @@ function App() {
                   key={event.id}
                   onClick={() => setSelectedEvent(event)}
                 >
-                  <span
-                    className="event-indicator"
-                    style={{ backgroundColor: event.color }}
-                  />
+                  <span className="event-indicator" style={{ backgroundColor: event.color }} />
                   <span className="upcoming-event-content">
                     <strong>{event.title}</strong>
                     <span>{formatEventDate(event.start)}</span>
@@ -232,15 +254,9 @@ function App() {
         <span>Discover. Connect. Participate.</span>
       </footer>
 
-      {selectedEvent && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setSelectedEvent(null)}
-        >
-          <div
-            className="event-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
+      {selectedEvent && !form && (
+        <div className="modal-backdrop" onClick={() => setSelectedEvent(null)}>
+          <div className="event-modal" onClick={(e) => e.stopPropagation()}>
             <button
               className="modal-close"
               onClick={() => setSelectedEvent(null)}
@@ -249,26 +265,59 @@ function App() {
               ×
             </button>
 
-            <span className="modal-category">{selectedEvent.category}</span>
+            {selectedEvent.category && (
+              <span className="modal-category">{selectedEvent.category}</span>
+            )}
             <h2>{selectedEvent.title}</h2>
             <p>{selectedEvent.description}</p>
 
             <div className="event-detail">
               <strong>Date & Time</strong>
-              <span>{formatEventDate(selectedEvent.start)}</span>
+              <span>
+                {formatEventDate(selectedEvent.start)}
+                {selectedEvent.end && ` – ${formatEventDate(selectedEvent.end)}`}
+              </span>
             </div>
 
-            <div className="event-detail">
-              <strong>Location</strong>
-              <span>{selectedEvent.location}</span>
-            </div>
+            {selectedEvent.location && (
+              <div className="event-detail">
+                <strong>Location</strong>
+                <span>{selectedEvent.location}</span>
+              </div>
+            )}
 
-            <button
-              className="primary-button"
-              onClick={() => setSelectedEvent(null)}
-            >
-              Close details
-            </button>
+            {admin.isAdmin ? (
+              <div className="form-actions">
+                <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
+                  Delete
+                </button>
+                <button
+                  className="primary-button"
+                  onClick={() => setForm({ event: selectedEvent })}
+                >
+                  Edit event
+                </button>
+              </div>
+            ) : (
+              <button className="primary-button" onClick={() => setSelectedEvent(null)}>
+                Close details
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {form && (
+        <div className="modal-backdrop">
+          <div className="event-modal wide">
+            <EventForm
+              key={form.event?.id ?? 'new'}
+              event={form.event}
+              initialDate={form.initialDate}
+              knownCategories={categories}
+              onSave={handleSave}
+              onCancel={() => setForm(null)}
+            />
           </div>
         </div>
       )}

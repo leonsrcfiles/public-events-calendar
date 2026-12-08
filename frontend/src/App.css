@@ -408,3 +408,154 @@
     flex-wrap: wrap;
   }
 }
+
+/* Admin controls */
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  color: #64748b;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 6px;
+}
+
+.link-button:hover {
+  color: #2563eb;
+}
+
+.small-button {
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.small-button:hover {
+  background: #1d4ed8;
+}
+
+.admin-banner {
+  margin: 0;
+  padding: 10px 6%;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 13px;
+}
+
+.admin-banner.warning {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.event-modal.wide {
+  max-width: 560px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.event-form h2 {
+  margin: 0 0 20px;
+  font-size: 22px;
+}
+
+.event-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #172033;
+  flex: 1;
+}
+
+.event-form input,
+.event-form textarea {
+  font: inherit;
+  font-weight: 400;
+  font-size: 14px;
+  padding: 9px 11px;
+  border: 1px solid #d5dbe5;
+  border-radius: 8px;
+  background: white;
+  color: #172033;
+}
+
+.event-form input:focus,
+.event-form textarea:focus {
+  outline: 2px solid #bfdbfe;
+  border-color: #2563eb;
+}
+
+.event-form .color-field {
+  flex: 0 0 90px;
+}
+
+.event-form input[type='color'] {
+  height: 40px;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.form-row {
+  display: flex;
+  gap: 14px;
+}
+
+.form-error {
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.form-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.form-actions .primary-button {
+  margin-top: 0;
+}
+
+.secondary-button,
+.danger-button {
+  border-radius: 8px;
+  padding: 12px 20px;
+  cursor: pointer;
+  width: 100%;
+  font: inherit;
+}
+
+.secondary-button {
+  background: white;
+  color: #172033;
+  border: 1px solid #d5dbe5;
+}
+
+.danger-button {
+  background: white;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.danger-button:hover {
+  background: #fef2f2;
+}
+
+@media (max-width: 600px) {
+  .form-row {
+    flex-direction: column;
+    gap: 0;
+  }
+}
