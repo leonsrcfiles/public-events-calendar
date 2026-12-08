@@ -1,0 +1,10 @@
+backend: 
+cd C:\Users\msmon\public-events-calendar\
+dotnet run --project backend/Events.Api
+
+frontend:
+cd C:\Users\msmon\public-events-calendar\frontend
+npm run dev
+
+access:
+http://localhost:5173/
