@@ -1,6 +1,8 @@
 using System.Threading.RateLimiting;
 using Events.Api.Auth;
+using Events.Api.Controllers;
 using Events.Api.Data;
+using Events.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +17,10 @@ builder.Services.AddProblemDetails();
 // ---------- Database ----------
 builder.Services.AddDbContext<EventsDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Events")));
+
+// ---------- Email (contact form) ----------
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.Section));
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
 // ---------- Authentication: Microsoft Entra ID access tokens ----------
 var azureAd = builder.Configuration.GetSection("AzureAd");
@@ -78,6 +84,17 @@ builder.Services.AddRateLimiter(options =>
             {
                 PermitLimit = 120,
                 Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+
+    // The contact form sends real email, so keep it to a handful of messages per visitor.
+    options.AddPolicy(ContactController.RateLimitPolicy, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromHours(1),
                 QueueLimit = 0,
             }));
 });

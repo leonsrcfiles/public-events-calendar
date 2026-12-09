@@ -788,3 +788,90 @@ button:disabled {
     padding: 22px 14px;
   }
 }
+
+/* ───────────── Contact page ───────────── */
+
+.contact-panel {
+  max-width: 720px;
+  margin: 0 auto;
+  background: var(--ink-2);
+  border: 1px solid var(--line-strong);
+  padding: 28px;
+}
+
+.contact-intro {
+  margin: 0 0 24px;
+  color: var(--smoke);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.contact-form .primary-button {
+  margin-top: 4px;
+}
+
+/* Off-screen rather than display:none, so naive bots still see it */
+.contact-honeypot {
+  position: absolute !important;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.contact-sent {
+  border: 1px solid var(--line);
+  padding: 22px;
+}
+
+.contact-sent h3 {
+  margin: 0 0 8px;
+  font-weight: 800;
+  font-stretch: 112%;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--white);
+}
+
+.contact-sent p {
+  margin: 0 0 8px;
+  color: var(--smoke);
+  font-size: 14px;
+}
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.contact-alt {
+  margin: 24px 0 0;
+  font-size: 12px;
+  color: var(--ash);
+}
+
+.contact-alt a,
+.footer-link {
+  color: var(--paper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer-link:hover,
+.contact-alt a:hover {
+  color: var(--white);
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+}
+
+.top-nav a[aria-current='page'] {
+  color: var(--white);
+}
+
+@media (max-width: 600px) {
+  .contact-panel {
+    padding: 16px;
+  }
+}

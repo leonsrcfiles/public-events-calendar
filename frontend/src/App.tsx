@@ -10,6 +10,7 @@ import '@fullcalendar/react/themes/classic/palette.css';
 import { eventsApi, type CalendarEvent, type EventInputData } from './api/events';
 import { useAdmin } from './auth/adminContext';
 import { CATEGORY_COLORS } from './categories';
+import { ContactPage } from './components/ContactPage';
 import { EventForm } from './components/EventForm';
 import { Hero } from './components/Hero';
 import './App.css';
@@ -17,6 +18,10 @@ import './App.css';
 const ALL = 'All events';
 
 type FormState = { event: CalendarEvent | null; initialDate?: string } | null;
+
+type Page = 'calendar' | 'contact';
+const CONTACT_HASH = '#/contact';
+const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'contact' : 'calendar');
 
 function App() {
   const admin = useAdmin();
@@ -27,6 +32,22 @@ function App() {
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [form, setForm] = useState<FormState>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [page, setPage] = useState<Page>(pageFromHash);
+
+  // Simple hash routing: #/contact shows the contact page, anything else the calendar.
+  useEffect(() => {
+    const onHashChange = () => setPage(pageFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // After switching pages, jump to the requested section (e.g. #calendar) or the top.
+  useEffect(() => {
+    const hash = window.location.hash;
+    const target = page === 'calendar' && hash.length > 1 ? document.getElementById(hash.slice(1)) : null;
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, 0);
+  }, [page]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,6 +154,9 @@ function App() {
         <nav className="top-nav">
           <a href="#calendar">Calendar</a>
           <a href="#upcoming">Coming up</a>
+          <a href={CONTACT_HASH} aria-current={page === 'contact' ? 'page' : undefined}>
+            Contact
+          </a>
         </nav>
 
         <div className="topbar-actions">
@@ -157,109 +181,119 @@ function App() {
 
       <Hero />
 
-      {admin.account && !admin.isAdmin && (
+      {page === 'contact' && (
+        <main className="main-content">
+          <ContactPage />
+        </main>
+      )}
+
+      {page === 'calendar' && admin.account && !admin.isAdmin && (
         <p className="admin-banner warning">
           You're signed in as {admin.account.username}, but this account isn't an event admin.
         </p>
       )}
-      {admin.isAdmin && (
+      {page === 'calendar' && admin.isAdmin && (
         <p className="admin-banner">
           Admin mode: click a date to add an event, or click an event to edit it.
         </p>
       )}
       {actionError && <p className="admin-banner warning">{actionError}</p>}
 
-      <main className="main-content">
-        <section className="content-grid">
-          <div className="calendar-panel" id="calendar" data-color-scheme="dark">
-            <div className="panel-heading">
-              <div>
-                <span className="tape">The calendar</span>
-                <h2>What's on</h2>
+      {page === 'calendar' && (
+        <main className="main-content">
+          <section className="content-grid">
+            <div className="calendar-panel" id="calendar" data-color-scheme="dark">
+              <div className="panel-heading">
+                <div>
+                  <h2>What's on</h2>
+                </div>
+                <span className="event-count">{filteredEvents.length} events</span>
               </div>
-              <span className="event-count">{filteredEvents.length} events</span>
-            </div>
 
-            <div className="category-filters">
-              {[ALL, ...categories].map((category) => (
-                <button
-                  key={category}
-                  className={`category-button ${selectedCategory === category ? 'active' : ''}`}
-                  onClick={() => setSelectedCategory(category)}
-                >
-                  {category}
-                </button>
-              ))}
-            </div>
-
-            {loadError && <p className="empty-state">{loadError}</p>}
-
-            <FullCalendar
-              plugins={[classicThemePlugin, dayGridPlugin, listPlugin, interactionPlugin]}
-              initialView="dayGridMonth"
-              headerToolbar={{
-                left: 'prev,next today',
-                center: 'title',
-                right: 'dayGridMonth,listMonth',
-              }}
-              events={filteredEvents.map((e) => ({
-                id: e.id,
-                title: e.title,
-                start: e.start,
-                end: e.end ?? undefined,
-                color: e.color,
-              }))}
-              eventClick={handleEventClick}
-              dateClick={handleDateClick}
-              toolbarTitleClass="cal-title"
-              dayHeaderClass="cal-dayhead"
-              height="auto"
-              dayMaxEvents={3}
-              weekends={true}
-              fixedWeekCount={false}
-            />
-          </div>
-
-          <aside className="upcoming-panel" id="upcoming">
-            <div className="panel-heading">
-              <div>
-                <span className="tape tilt-right">Don't miss</span>
-                <h2>Coming up</h2>
+              <div className="category-filters">
+                {[ALL, ...categories].map((category) => (
+                  <button
+                    key={category}
+                    className={`category-button ${selectedCategory === category ? 'active' : ''}`}
+                    onClick={() => setSelectedCategory(category)}
+                  >
+                    {category}
+                  </button>
+                ))}
               </div>
+
+              {loadError && <p className="empty-state">{loadError}</p>}
+
+              <FullCalendar
+                plugins={[classicThemePlugin, dayGridPlugin, listPlugin, interactionPlugin]}
+                initialView="dayGridMonth"
+                headerToolbar={{
+                  left: 'prev,next today',
+                  center: 'title',
+                  right: 'dayGridMonth,listMonth',
+                }}
+                events={filteredEvents.map((e) => ({
+                  id: e.id,
+                  title: e.title,
+                  start: e.start,
+                  end: e.end ?? undefined,
+                  color: e.color,
+                }))}
+                eventClick={handleEventClick}
+                dateClick={handleDateClick}
+                toolbarTitleClass="cal-title"
+                dayHeaderClass="cal-dayhead"
+                height="auto"
+                dayMaxEvents={3}
+                weekends={true}
+                fixedWeekCount={false}
+              />
             </div>
 
-            <div className="upcoming-list">
-              {!loading && upcomingEvents.length === 0 && (
-                <p className="empty-state">No upcoming events found.</p>
-              )}
+            <aside className="upcoming-panel" id="upcoming">
+              <div className="panel-heading">
+                <div>
+                  <span className="tape tilt-right">Don't miss</span>
+                  <h2>Coming up</h2>
+                </div>
+              </div>
 
-              {upcomingEvents.map((event) => (
-                <button
-                  className="upcoming-event"
-                  key={event.id}
-                  onClick={() => setSelectedEvent(event)}
-                >
-                  <span className="date-stub">
-                    <span className="date-stub-month">{formatStub(event.start).month}</span>
-                    <span className="date-stub-day">{formatStub(event.start).day}</span>
-                  </span>
-                  <span className="upcoming-event-content">
-                    <strong>{event.title}</strong>
-                    <span>
-                      <span className="event-dot" style={{ backgroundColor: event.color }} />
-                      {formatEventDate(event.start)}
+              <div className="upcoming-list">
+                {!loading && upcomingEvents.length === 0 && (
+                  <p className="empty-state">No upcoming events found.</p>
+                )}
+
+                {upcomingEvents.map((event) => (
+                  <button
+                    className="upcoming-event"
+                    key={event.id}
+                    onClick={() => setSelectedEvent(event)}
+                  >
+                    <span className="date-stub">
+                      <span className="date-stub-month">{formatStub(event.start).month}</span>
+                      <span className="date-stub-day">{formatStub(event.start).day}</span>
                     </span>
-                    {event.location && <span>{event.location}</span>}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </aside>
-        </section>
-      </main>
+                    <span className="upcoming-event-content">
+                      <strong>{event.title}</strong>
+                      <span>
+                        <span className="event-dot" style={{ backgroundColor: event.color }} />
+                        {formatEventDate(event.start)}
+                      </span>
+                      {event.location && <span>{event.location}</span>}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+          </section>
+        </main>
+      )}
 
       <footer className="footer">
         <span className="footer-brand">Leons Queer Calendar</span>
+        <a className="footer-link" href={CONTACT_HASH}>
+          Contact Leon
+        </a>
         <span>Seattle, WA</span>
       </footer>
 
