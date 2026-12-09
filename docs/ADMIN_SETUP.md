@@ -38,9 +38,16 @@ You need to do this once. It uses a single app registration for both the website
 
 ## 4. Let the website call the API
 
-1. **API permissions** → **Add a permission** → **My APIs** → `Queer Calendar` →
-   **Delegated permissions** → tick `Events.Manage` → **Add permissions**.
-2. Click **Grant admin consent for <your directory>** → Yes.
+Nothing needs to be deployed for this. The "API" here is the `Events.Manage` scope you defined in
+step 2 on this same app registration (it is both the website and the API). Azure only issues
+tokens; your backend checks them, whether it runs on localhost or in Azure.
+
+1. **API permissions** → **Add a permission** → **My APIs** tab → `Queer Calendar`.
+   (Not listed? Try the **APIs my organization uses** tab and search for the name or client ID.
+   Still missing? Go back to **Expose an API** and check the Application ID URI is set and
+   `Events.Manage` is listed as Enabled.)
+2. **Delegated permissions** → tick `Events.Manage` → **Add permissions**.
+3. Click **Grant admin consent for <your directory>** → Yes.
 
 ## 5. Restrict sign-in and make yourself admin
 

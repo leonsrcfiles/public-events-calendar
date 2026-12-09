@@ -23,7 +23,7 @@ export function EventForm({ event, initialDate, knownCategories, onSave, onCance
   );
   const [end, setEnd] = useState(toInputValue(event?.end));
   const [category, setCategory] = useState(event?.category ?? '');
-  const [color, setColor] = useState(event?.color ?? '#2563eb');
+  const [color, setColor] = useState(event?.color ?? '#ffffff');
   const [location, setLocation] = useState(event?.location ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
   const [saving, setSaving] = useState(false);

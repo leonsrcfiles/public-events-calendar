@@ -1,5 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+// Self-hosted fonts (no Google Fonts request needed)
+import '@fontsource/codystar/400.css' // marquee title only
+import '@fontsource-variable/archivo/wdth.css' // everything else
 import './index.css'
 import App from './App.tsx'
 import { AdminProvider } from './auth/AdminProvider.tsx'

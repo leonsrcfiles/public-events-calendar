@@ -11,6 +11,7 @@ import { eventsApi, type CalendarEvent, type EventInputData } from './api/events
 import { useAdmin } from './auth/adminContext';
 import { CATEGORY_COLORS } from './categories';
 import { EventForm } from './components/EventForm';
+import { Hero } from './components/Hero';
 import './App.css';
 
 const ALL = 'All events';
@@ -113,17 +114,25 @@ function App() {
     });
   }
 
+  function formatStub(date: string) {
+    const d = new Date(date);
+    return {
+      month: d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
+      day: d.getDate(),
+    };
+  }
+
   return (
     <div className="app">
       <header className="topbar">
         <a href="/" className="brand">
-          <span className="brand-icon">C</span>
-          <span>Community Calendar</span>
+          <span className="brand-mark" aria-hidden="true">✦</span>
+          <span>LEONS QUEER CALENDAR</span>
         </a>
 
         <nav className="top-nav">
           <a href="#calendar">Calendar</a>
-          <a href="#upcoming">Upcoming Events</a>
+          <a href="#upcoming">Coming up</a>
         </nav>
 
         <div className="topbar-actions">
@@ -142,9 +151,11 @@ function App() {
               Sign out
             </button>
           )}
-          {!admin.account && <span className="public-label">Public Calendar</span>}
+          {!admin.account && <span className="public-label">Seattle</span>}
         </div>
       </header>
+
+      <Hero />
 
       {admin.account && !admin.isAdmin && (
         <p className="admin-banner warning">
@@ -159,22 +170,12 @@ function App() {
       {actionError && <p className="admin-banner warning">{actionError}</p>}
 
       <main className="main-content">
-        <section className="page-heading">
-          <div>
-            <p className="eyebrow">DISCOVER WHAT'S HAPPENING</p>
-            <h1>Events & Activities</h1>
-            <p className="subtitle">
-              Find local events, connect with your community, and get involved.
-            </p>
-          </div>
-        </section>
-
         <section className="content-grid">
-          <div className="calendar-panel" id="calendar">
+          <div className="calendar-panel" id="calendar" data-color-scheme="dark">
             <div className="panel-heading">
               <div>
-                <h2>Event Calendar</h2>
-                <p>Browse upcoming events and activities.</p>
+                <span className="tape">The calendar</span>
+                <h2>What's on</h2>
               </div>
               <span className="event-count">{filteredEvents.length} events</span>
             </div>
@@ -210,6 +211,8 @@ function App() {
               }))}
               eventClick={handleEventClick}
               dateClick={handleDateClick}
+              toolbarTitleClass="cal-title"
+              dayHeaderClass="cal-dayhead"
               height="auto"
               dayMaxEvents={3}
               weekends={true}
@@ -220,8 +223,8 @@ function App() {
           <aside className="upcoming-panel" id="upcoming">
             <div className="panel-heading">
               <div>
-                <h2>Upcoming Events</h2>
-                <p>Don't miss what's coming up.</p>
+                <span className="tape tilt-right">Don't miss</span>
+                <h2>Coming up</h2>
               </div>
             </div>
 
@@ -236,11 +239,17 @@ function App() {
                   key={event.id}
                   onClick={() => setSelectedEvent(event)}
                 >
-                  <span className="event-indicator" style={{ backgroundColor: event.color }} />
+                  <span className="date-stub">
+                    <span className="date-stub-month">{formatStub(event.start).month}</span>
+                    <span className="date-stub-day">{formatStub(event.start).day}</span>
+                  </span>
                   <span className="upcoming-event-content">
                     <strong>{event.title}</strong>
-                    <span>{formatEventDate(event.start)}</span>
-                    <span>{event.location}</span>
+                    <span>
+                      <span className="event-dot" style={{ backgroundColor: event.color }} />
+                      {formatEventDate(event.start)}
+                    </span>
+                    {event.location && <span>{event.location}</span>}
                   </span>
                 </button>
               ))}
@@ -250,8 +259,8 @@ function App() {
       </main>
 
       <footer className="footer">
-        <span>Community Calendar</span>
-        <span>Discover. Connect. Participate.</span>
+        <span className="footer-brand">Leons Queer Calendar</span>
+        <span>Seattle, WA</span>
       </footer>
 
       {selectedEvent && !form && (

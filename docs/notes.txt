@@ -7,7 +7,6 @@ frontend:
 cd C:\Users\msmon\public-events-calendar\frontend
 npm install
 cd ..
-dotnet build backend/Events.Api
 npm run dev
 
 access:
