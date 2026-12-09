@@ -11,6 +11,9 @@ public class Category
     // Default color for events in this category, e.g. #9333ea
     public string Color { get; set; } = "#ffffff";
 
+    // Optional second color. When set, events in this category show a gradient from Color to GradientColor.
+    public string? GradientColor { get; set; }
+
     // Position in the filter bar (lowest first).
     public int SortOrder { get; set; }
 }

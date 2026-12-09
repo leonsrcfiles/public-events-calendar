@@ -26,6 +26,7 @@ public static class CategorySetup
     public static void Initialize(EventsDbContext db, bool databaseCreated)
     {
         var tableCreated = EnsureTable(db);
+        EnsureGradientColumn(db);
 
         // Seed only when the table is new, so deleting every category doesn't bring the defaults back.
         if ((databaseCreated || tableCreated) && !db.Categories.Any())
@@ -63,10 +64,27 @@ public static class CategorySetup
                 "Id" INTEGER NOT NULL CONSTRAINT "PK_Categories" PRIMARY KEY AUTOINCREMENT,
                 "Name" TEXT NOT NULL,
                 "Color" TEXT NOT NULL,
+                "GradientColor" TEXT NULL,
                 "SortOrder" INTEGER NOT NULL
             );
             CREATE UNIQUE INDEX "IX_Categories_Name" ON "Categories" ("Name");
             """);
         return true;
+    }
+
+    // Categories tables made before gradients existed have no GradientColor column: add it.
+    private static void EnsureGradientColumn(EventsDbContext db)
+    {
+        if (!db.Database.IsSqlite()) return;
+
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Categories') WHERE name = 'GradientColor'";
+            if (Convert.ToInt64(cmd.ExecuteScalar()) > 0) return;
+        }
+
+        db.Database.ExecuteSqlRaw("""ALTER TABLE "Categories" ADD COLUMN "GradientColor" TEXT NULL""");
     }
 }

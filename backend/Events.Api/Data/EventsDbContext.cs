@@ -25,6 +25,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         category.HasKey(c => c.Id);
         category.Property(c => c.Name).HasMaxLength(EventLimits.CategoryMax).IsRequired();
         category.Property(c => c.Color).HasMaxLength(7).IsRequired();
+        category.Property(c => c.GradientColor).HasMaxLength(7);
         category.HasIndex(c => c.Name).IsUnique();
     }
 }

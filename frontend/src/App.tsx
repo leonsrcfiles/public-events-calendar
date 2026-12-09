@@ -10,7 +10,7 @@ import '@fullcalendar/react/themes/classic/palette.css';
 import { eventsApi, type CalendarEvent, type EventInputData } from './api/events';
 import { useAdmin } from './auth/adminContext';
 import { categoriesApi, type Category } from './api/categories';
-import { normalizeCategory } from './categories';
+import { categoryBackground, normalizeCategory, readableTextColor, type CategoryColors } from './categories';
 import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm } from './components/EventForm';
@@ -80,6 +80,22 @@ function App() {
 
   // The filter bar shows exactly the managed categories, in the order set in the admin portal.
   const categoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
+  // Events are painted with their category's color (or gradient); events without a listed
+  // category keep their own color.
+  const categoryByName = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories]);
+  const eventColors = (event: CalendarEvent): CategoryColors =>
+    categoryByName.get(normalizeCategory(event.category)) ?? { color: event.color };
+
+  // FullCalendar only takes a solid event color, so gradients are layered on with one class per category.
+  const gradientCss = useMemo(
+    () =>
+      categories
+        .filter((c) => c.gradientColor)
+        .map((c) => `.cat-fill-${c.id} { background-image: ${categoryBackground(c)}; }`)
+        .join('\n'),
+    [categories],
+  );
+
   // If the selected category was renamed or deleted, fall back to all events.
   const activeCategory = categoryNames.includes(selectedCategory) ? selectedCategory : ALL;
 
@@ -222,6 +238,8 @@ function App() {
       )}
       {actionError && <p className="admin-banner warning">{actionError}</p>}
 
+      {gradientCss && <style>{gradientCss}</style>}
+
       {page === 'calendar' && (
         <main className="main-content">
           <section className="content-grid">
@@ -255,13 +273,23 @@ function App() {
                   center: 'title',
                   right: 'dayGridMonth,listMonth',
                 }}
-                events={filteredEvents.map((e) => ({
-                  id: e.id,
-                  title: e.title,
-                  start: e.start,
-                  end: e.end ?? undefined,
-                  color: e.color,
-                }))}
+                events={filteredEvents.map((e) => {
+                  const colors = eventColors(e);
+                  const category = categoryByName.get(normalizeCategory(e.category));
+                  return {
+                    id: e.id,
+                    title: e.title,
+                    start: e.start,
+                    end: e.end ?? undefined,
+                    color: colors.color,
+                    contrastColor: readableTextColor(colors),
+                    extendedProps: {
+                      fillClass: category?.gradientColor ? `cat-fill-${category.id}` : '',
+                    },
+                  };
+                })}
+                eventDisplay="block"
+                blockEventClass={(info) => `cal-event ${info.event.extendedProps.fillClass ?? ''}`}
                 eventClick={handleEventClick}
                 dateClick={handleDateClick}
                 toolbarTitleClass="cal-title"
@@ -298,7 +326,7 @@ function App() {
                     <span className="upcoming-event-content">
                       <strong>{event.title}</strong>
                       <span>
-                        <span className="event-dot" style={{ backgroundColor: event.color }} />
+                        <span className="event-dot" style={{ background: categoryBackground(eventColors(event)) }} />
                         {formatEventDate(event.start)}
                       </span>
                       {event.location && <span>{event.location}</span>}
@@ -331,7 +359,15 @@ function App() {
             </button>
 
             {selectedEvent.category && (
-              <span className="modal-category">{selectedEvent.category}</span>
+              <span
+                className="modal-category"
+                style={{
+                  background: categoryBackground(eventColors(selectedEvent)),
+                  color: readableTextColor(eventColors(selectedEvent)),
+                }}
+              >
+                {selectedEvent.category}
+              </span>
             )}
             <h2>{selectedEvent.title}</h2>
             <p>{selectedEvent.description}</p>

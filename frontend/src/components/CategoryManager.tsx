@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { categoriesApi, type Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
-import { normalizeCategory } from '../categories';
+import { categoryBackground, normalizeCategory, readableTextColor } from '../categories';
 
 type Props = {
   categories: Category[];
@@ -12,14 +12,78 @@ type Props = {
   onClose: () => void;
 };
 
-type Draft = { name: string; color: string };
+type Draft = { name: string; color: string; gradientColor: string | null };
 
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
+
+// Starting second color when a gradient is switched on.
+const DEFAULT_GRADIENT_END = '#ffffff';
+
+type FillPickerProps = {
+  label: string;
+  color: string;
+  gradientColor: string | null;
+  onChange: (patch: { color?: string; gradientColor?: string | null }) => void;
+};
+
+/** One color, or two for a gradient, plus a preview of how events will look. */
+function FillPicker({ label, color, gradientColor, onChange }: FillPickerProps) {
+  return (
+    <span className="fill-picker">
+      <input
+        type="color"
+        value={color}
+        onChange={(e) => onChange({ color: e.target.value })}
+        aria-label={gradientColor ? `${label} gradient start color` : `${label} color`}
+      />
+      {gradientColor ? (
+        <>
+          <input
+            type="color"
+            value={gradientColor}
+            onChange={(e) => onChange({ gradientColor: e.target.value })}
+            aria-label={`${label} gradient end color`}
+          />
+          <button
+            type="button"
+            className="fill-toggle"
+            onClick={() => onChange({ gradientColor: null })}
+            title="Use a single color"
+            aria-label={`Use a single color for ${label}`}
+          >
+            ×
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="fill-toggle"
+          onClick={() => onChange({ gradientColor: DEFAULT_GRADIENT_END })}
+          title="Make it a gradient"
+          aria-label={`Make ${label} a gradient`}
+        >
+          +
+        </button>
+      )}
+      <span
+        className="fill-preview"
+        style={{
+          background: categoryBackground({ color, gradientColor }),
+          color: readableTextColor({ color, gradientColor }),
+        }}
+        aria-hidden="true"
+      >
+        Aa
+      </span>
+    </span>
+  );
+}
 
 export function CategoryManager({ categories, events, getAccessToken, onChanged, onClose }: Props) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState('#ffffff');
+  const [newGradient, setNewGradient] = useState<string | null>(null);
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,10 +125,15 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
     }
   }
 
-  const draftFor = (c: Category): Draft => drafts[c.id] ?? { name: c.name, color: c.color };
+  const draftFor = (c: Category): Draft =>
+    drafts[c.id] ?? { name: c.name, color: c.color, gradientColor: c.gradientColor ?? null };
   const isDirty = (c: Category) => {
     const d = draftFor(c);
-    return normalizeCategory(d.name) !== c.name || d.color.toLowerCase() !== c.color.toLowerCase();
+    return (
+      normalizeCategory(d.name) !== c.name ||
+      d.color.toLowerCase() !== c.color.toLowerCase() ||
+      (d.gradientColor?.toLowerCase() ?? null) !== (c.gradientColor?.toLowerCase() ?? null)
+    );
   };
   const setDraft = (c: Category, patch: Partial<Draft>) =>
     setDrafts((current) => ({ ...current, [c.id]: { ...draftFor(c), ...patch } }));
@@ -92,7 +161,8 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       return;
     }
 
-    if (await run((t) => categoriesApi.update(c.id, { name, color: draft.color }, t))) clearDraft(c.id);
+    const input = { name, color: draft.color, gradientColor: draft.gradientColor };
+    if (await run((t) => categoriesApi.update(c.id, input, t))) clearDraft(c.id);
   }
 
   async function remove(c: Category) {
@@ -114,9 +184,10 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
     e.preventDefault();
     const name = normalizeCategory(newName);
     if (!name) return;
-    if (await run((t) => categoriesApi.create({ name, color: newColor }, t))) {
+    if (await run((t) => categoriesApi.create({ name, color: newColor, gradientColor: newGradient }, t))) {
       setNewName('');
       setNewColor('#ffffff');
+      setNewGradient(null);
     }
   }
 
@@ -133,7 +204,8 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
     <div className="category-manager event-form">
       <h2>Categories</h2>
       <p className="manager-hint">
-        These show in the filter bar in this order. Renaming a category renames it on its events too.
+        These show in the filter bar in this order, and color their events on the calendar. Press + next to a
+        color to make it a gradient. Renaming a category renames it on its events too.
       </p>
 
       <ol className="category-list">
@@ -155,11 +227,11 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
                   ↓
                 </button>
               </span>
-              <input
-                type="color"
-                value={draft.color}
-                onChange={(e) => setDraft(c, { color: e.target.value })}
-                aria-label={`${c.name} color`}
+              <FillPicker
+                label={c.name}
+                color={draft.color}
+                gradientColor={draft.gradientColor}
+                onChange={(patch) => setDraft(c, patch)}
               />
               <input
                 className="row-name"
@@ -191,7 +263,15 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
 
       <form className="category-row add-row" onSubmit={add}>
         <span className="row-move" />
-        <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} aria-label="New category color" />
+        <FillPicker
+          label="new category"
+          color={newColor}
+          gradientColor={newGradient}
+          onChange={(patch) => {
+            if (patch.color !== undefined) setNewColor(patch.color);
+            if (patch.gradientColor !== undefined) setNewGradient(patch.gradientColor);
+          }}
+        />
         <input
           className="row-name"
           value={newName}
@@ -219,7 +299,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
               <button
                 type="button"
                 className="row-button"
-                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff' }, t))}
+                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff', gradientColor: null }, t))}
                 disabled={busy}
               >
                 Add to list

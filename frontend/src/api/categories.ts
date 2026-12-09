@@ -5,10 +5,12 @@ export type Category = {
   /** Always uppercase, e.g. "ART". */
   name: string;
   color: string;
+  /** Second color for a gradient (from `color` to this), or null for a single color. */
+  gradientColor: string | null;
   sortOrder: number;
 };
 
-export type CategoryInput = { name: string; color: string };
+export type CategoryInput = { name: string; color: string; gradientColor: string | null };
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 

@@ -4,9 +4,9 @@ using Events.Api.Models;
 
 namespace Events.Api.Contracts;
 
-public record CategoryResponse(int Id, string Name, string Color, int SortOrder)
+public record CategoryResponse(int Id, string Name, string Color, string? GradientColor, int SortOrder)
 {
-    public static CategoryResponse From(Category c) => new(c.Id, c.Name, c.Color, c.SortOrder);
+    public static CategoryResponse From(Category c) => new(c.Id, c.Name, c.Color, c.GradientColor, c.SortOrder);
 }
 
 public class CategoryRequest : IValidatableObject
@@ -16,6 +16,14 @@ public class CategoryRequest : IValidatableObject
 
     [Required, RegularExpression("^#[0-9a-fA-F]{6}$", ErrorMessage = "Color must be a hex value like #2563eb.")]
     public string Color { get; set; } = "#ffffff";
+
+    // Optional: leave empty for a single color, or give a second color for a gradient.
+    [RegularExpression("^(#[0-9a-fA-F]{6})?$", ErrorMessage = "Gradient color must be a hex value like #2563eb.")]
+    public string? GradientColor { get; set; }
+
+    // Lowercase hex, or null when there's no gradient.
+    public string? NormalizedGradientColor =>
+        string.IsNullOrWhiteSpace(GradientColor) ? null : GradientColor.Trim().ToLowerInvariant();
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

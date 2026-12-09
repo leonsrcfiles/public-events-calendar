@@ -377,6 +377,14 @@
   color: var(--smoke);
 }
 
+/* Events are filled with their category color; gradients come from .cat-fill-<id> (App.tsx). */
+.cal-event {
+  /* Stretch the gradient under the (transparent) 1px border too; otherwise it tiles there and
+     each end shows a pixel of the opposite color. */
+  background-origin: border-box;
+  background-repeat: no-repeat;
+}
+
 /* ───────────── Coming up list ───────────── */
 
 .upcoming-list {
@@ -717,6 +725,28 @@ button:disabled {
   gap: 14px;
 }
 
+/* Event form: an event in a listed category shows that category's fill instead of a picker. */
+div.color-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 16px;
+}
+
+.field-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--smoke);
+}
+
+.category-fill-preview {
+  display: block;
+  height: 41px;
+  border: 1px solid var(--line);
+}
+
 .form-error {
   color: var(--danger);
   font-size: 12px;
@@ -916,6 +946,43 @@ button:disabled {
   width: 38px;
   height: 34px;
   padding: 3px;
+}
+
+/* Category color: one picker, or two for a gradient, then a preview of an event chip. */
+.fill-picker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.fill-toggle {
+  width: 22px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--smoke);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fill-toggle:hover {
+  border-color: var(--white);
+  color: var(--white);
+}
+
+.fill-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 22px;
+  margin-left: 2px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .category-row .row-name {

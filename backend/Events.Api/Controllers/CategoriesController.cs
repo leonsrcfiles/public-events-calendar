@@ -34,7 +34,13 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         }
 
         var nextOrder = await db.Categories.AnyAsync(ct) ? await db.Categories.MaxAsync(c => c.SortOrder, ct) + 1 : 0;
-        var category = new Category { Name = name, Color = request.Color.ToLowerInvariant(), SortOrder = nextOrder };
+        var category = new Category
+        {
+            Name = name,
+            Color = request.Color.ToLowerInvariant(),
+            GradientColor = request.NormalizedGradientColor,
+            SortOrder = nextOrder,
+        };
         db.Categories.Add(category);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Category {Name} created by {User}", name, CurrentUser());
@@ -42,7 +48,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         return Ok(CategoryResponse.From(category));
     }
 
-    // Rename and/or recolor. Events in the category follow the new name, and events still
+    // Rename and/or recolor (including the optional gradient color). Events in the category follow the new name, and events still
     // using the old category color get the new color.
     [HttpPut("{id:int}")]
     [Authorize(Policy = AuthPolicies.Admin)]
@@ -69,6 +75,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         var oldName = category.Name;
         category.Name = name;
         category.Color = color;
+        category.GradientColor = request.NormalizedGradientColor;
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Category {OldName} updated to {Name} by {User}", oldName, name, CurrentUser());
 

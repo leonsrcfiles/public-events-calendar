@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { CalendarEvent, EventInputData } from '../api/events';
 import type { Category } from '../api/categories';
-import { normalizeCategory } from '../categories';
+import { categoryBackground, normalizeCategory } from '../categories';
 
 type Props = {
   /** Existing event to edit, or null to create a new one. */
@@ -36,6 +36,9 @@ export function EventForm({ event, initialDate, categories, onSave, onCancel }: 
     const match = categories.find((c) => c.name === value);
     if (match) setColor(match.color);
   }
+
+  // On the calendar, an event in a listed category is painted with the category's color or gradient.
+  const listedCategory = categories.find((c) => c.name === category);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -104,10 +107,21 @@ export function EventForm({ event, initialDate, categories, onSave, onCancel }: 
             )}
           </select>
         </label>
-        <label className="color-field">
-          Color
-          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-        </label>
+        {listedCategory ? (
+          <div className="color-field">
+            <span className="field-label">Color</span>
+            <span
+              className="category-fill-preview"
+              style={{ background: categoryBackground(listedCategory) }}
+              title={`Uses the ${listedCategory.name} color. Change it under Categories.`}
+            />
+          </div>
+        ) : (
+          <label className="color-field">
+            Color
+            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+          </label>
+        )}
       </div>
 
       <label>
