@@ -680,6 +680,7 @@ button:disabled {
 }
 
 .event-form input,
+.event-form select,
 .event-form textarea {
   font-family: var(--font-sans);
   font-weight: 400;
@@ -694,6 +695,7 @@ button:disabled {
 }
 
 .event-form input:focus,
+.event-form select:focus,
 .event-form textarea:focus {
   outline: none;
   border-color: var(--white);
@@ -873,5 +875,145 @@ button:disabled {
 @media (max-width: 600px) {
   .contact-panel {
     padding: 16px;
+  }
+}
+
+/* ───────────── Admin: manage categories ───────────── */
+
+.category-manager h3 {
+  margin: 26px 0 6px;
+  font-size: 12px;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+}
+
+.manager-hint {
+  margin: -12px 0 18px;
+  color: var(--smoke);
+  font-size: 12px;
+}
+
+.stray-section .manager-hint {
+  margin-top: 0;
+}
+
+.category-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.category-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.category-row input[type='color'] {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 34px;
+  padding: 3px;
+}
+
+.category-row .row-name {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+}
+
+.category-row select {
+  flex: 0 1 140px;
+  min-width: 0;
+  padding: 7px 8px;
+}
+
+.stray-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.row-count {
+  flex: 0 0 auto;
+  min-width: 22px;
+  color: var(--ash);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: right;
+  text-transform: none;
+}
+
+.row-move {
+  display: flex;
+  flex: 0 0 52px;
+  gap: 4px;
+}
+
+.row-move button,
+.row-button {
+  background: transparent;
+  color: var(--paper);
+  border: 1px solid var(--line);
+  padding: 6px 9px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.row-move button {
+  width: 24px;
+  padding: 5px 0;
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+.row-move button:hover:not(:disabled),
+.row-button:hover:not(:disabled) {
+  border-color: var(--white);
+}
+
+.row-button.quiet {
+  color: var(--smoke);
+}
+
+.row-button.danger {
+  color: var(--danger);
+  border-style: dashed;
+}
+
+.row-button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--ink);
+}
+
+.add-row {
+  border-bottom: 0;
+  padding-top: 12px;
+}
+
+@media (max-width: 600px) {
+  .row-move {
+    flex-basis: 24px;
+    flex-direction: column;
+  }
+
+  .row-move button {
+    height: 16px;
+    padding: 0;
+    font-size: 10px;
+  }
+
+  .stray-section .category-row {
+    flex-wrap: wrap;
   }
 }

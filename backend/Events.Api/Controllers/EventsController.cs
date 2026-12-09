@@ -48,6 +48,10 @@ public class EventsController(EventsDbContext db, ILogger<EventsController> logg
         var now = DateTime.UtcNow;
         var e = new CalendarEvent { Id = Guid.NewGuid(), Title = string.Empty, CreatedUtc = now, UpdatedUtc = now };
         request.ApplyTo(e);
+        if (!await IsAllowedCategory(e.Category, null, ct))
+        {
+            return CategoryNotListed(e.Category);
+        }
 
         db.Events.Add(e);
         await db.SaveChangesAsync(ct);
@@ -66,7 +70,12 @@ public class EventsController(EventsDbContext db, ILogger<EventsController> logg
             return NotFound();
         }
 
+        var previousCategory = e.Category;
         request.ApplyTo(e);
+        if (!await IsAllowedCategory(e.Category, previousCategory, ct))
+        {
+            return CategoryNotListed(e.Category);
+        }
         e.UpdatedUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Event {EventId} updated by {User}", e.Id, CurrentUser());
@@ -89,6 +98,17 @@ public class EventsController(EventsDbContext db, ILogger<EventsController> logg
         logger.LogInformation("Event {EventId} deleted by {User}", id, CurrentUser());
 
         return NoContent();
+    }
+
+    // An event's category must be one of the managed categories (or empty). An event that already
+    // had a category that isn't listed can keep it, so editing other fields still works.
+    private async Task<bool> IsAllowedCategory(string category, string? previous, CancellationToken ct) =>
+        category.Length == 0 || category == previous || await db.Categories.AnyAsync(c => c.Name == category, ct);
+
+    private ActionResult CategoryNotListed(string category)
+    {
+        ModelState.AddModelError("Category", $"{category} isn't in the category list. Add it under Categories first.");
+        return ValidationProblem(ModelState);
     }
 
     private string CurrentUser() =>

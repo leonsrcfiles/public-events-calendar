@@ -6,6 +6,7 @@ namespace Events.Api.Data;
 public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbContext(options)
 {
     public DbSet<CalendarEvent> Events => Set<CalendarEvent>();
+    public DbSet<Category> Categories => Set<Category>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -18,6 +19,13 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         entity.Property(e => e.Category).HasMaxLength(EventLimits.CategoryMax);
         entity.Property(e => e.Color).HasMaxLength(7);
         entity.HasIndex(e => e.Start);
+
+        var category = modelBuilder.Entity<Category>();
+        category.ToTable("Categories");
+        category.HasKey(c => c.Id);
+        category.Property(c => c.Name).HasMaxLength(EventLimits.CategoryMax).IsRequired();
+        category.Property(c => c.Color).HasMaxLength(7).IsRequired();
+        category.HasIndex(c => c.Name).IsUnique();
     }
 }
 
@@ -27,4 +35,9 @@ public static class EventLimits
     public const int DescriptionMax = 4000;
     public const int LocationMax = 300;
     public const int CategoryMax = 50;
+
+    // One spelling for every category name: trimmed, single spaces, uppercase.
+    public static string NormalizeCategory(string? name) =>
+        string.Join(' ', (name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .ToUpperInvariant();
 }

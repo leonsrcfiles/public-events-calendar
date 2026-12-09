@@ -1,0 +1,261 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { categoriesApi, type Category } from '../api/categories';
+import type { CalendarEvent } from '../api/events';
+import { normalizeCategory } from '../categories';
+
+type Props = {
+  categories: Category[];
+  events: CalendarEvent[];
+  getAccessToken: () => Promise<string>;
+  /** Reload categories and events after a change. */
+  onChanged: () => Promise<void>;
+  onClose: () => void;
+};
+
+type Draft = { name: string; color: string };
+
+const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
+
+export function CategoryManager({ categories, events, getAccessToken, onChanged, onClose }: Props) {
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [newName, setNewName] = useState('');
+  const [newColor, setNewColor] = useState('#ffffff');
+  const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  // How many events use each category name.
+  const counts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of events) {
+      const name = normalizeCategory(e.category);
+      if (name) map.set(name, (map.get(name) ?? 0) + 1);
+    }
+    return map;
+  }, [events]);
+
+  // Categories used by events that aren't in the list (e.g. an old "ARTS").
+  const strays = useMemo(() => {
+    const listed = new Set(categories.map((c) => c.name));
+    return [...counts.entries()].filter(([name]) => !listed.has(name)).sort(([a], [b]) => a.localeCompare(b));
+  }, [categories, counts]);
+
+  async function run(action: (token: string) => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action(await getAccessToken());
+      await onChanged();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const draftFor = (c: Category): Draft => drafts[c.id] ?? { name: c.name, color: c.color };
+  const isDirty = (c: Category) => {
+    const d = draftFor(c);
+    return normalizeCategory(d.name) !== c.name || d.color.toLowerCase() !== c.color.toLowerCase();
+  };
+  const setDraft = (c: Category, patch: Partial<Draft>) =>
+    setDrafts((current) => ({ ...current, [c.id]: { ...draftFor(c), ...patch } }));
+  const clearDraft = (id: number) =>
+    setDrafts((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+
+  async function save(c: Category) {
+    const draft = draftFor(c);
+    const name = normalizeCategory(draft.name);
+    if (!name) {
+      setError('A category needs a name.');
+      return;
+    }
+
+    const existing = categories.find((other) => other.id !== c.id && other.name === name);
+    if (existing) {
+      const ok = window.confirm(
+        `${name} already exists. Merge ${c.name} into ${name}? Its ${plural(counts.get(c.name) ?? 0)} will move to ${name}.`,
+      );
+      if (ok && (await run((t) => categoriesApi.merge(c.name, existing.id, t)))) clearDraft(c.id);
+      return;
+    }
+
+    if (await run((t) => categoriesApi.update(c.id, { name, color: draft.color }, t))) clearDraft(c.id);
+  }
+
+  async function remove(c: Category) {
+    const used = counts.get(c.name) ?? 0;
+    const note = used ? ` Its ${plural(used)} will be kept, with no category.` : '';
+    if (!window.confirm(`Delete ${c.name}?${note}`)) return;
+    if (await run((t) => categoriesApi.remove(c.id, t))) clearDraft(c.id);
+  }
+
+  async function move(index: number, by: -1 | 1) {
+    const ids = categories.map((c) => c.id);
+    const target = index + by;
+    if (target < 0 || target >= ids.length) return;
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    await run((t) => categoriesApi.reorder(ids, t));
+  }
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const name = normalizeCategory(newName);
+    if (!name) return;
+    if (await run((t) => categoriesApi.create({ name, color: newColor }, t))) {
+      setNewName('');
+      setNewColor('#ffffff');
+    }
+  }
+
+  async function mergeStray(name: string) {
+    const into = categories.find((c) => String(c.id) === mergeTargets[name]);
+    if (!into) {
+      setError(`Pick a category to move ${name} into.`);
+      return;
+    }
+    await run((t) => categoriesApi.merge(name, into.id, t));
+  }
+
+  return (
+    <div className="category-manager event-form">
+      <h2>Categories</h2>
+      <p className="manager-hint">
+        These show in the filter bar in this order. Renaming a category renames it on its events too.
+      </p>
+
+      <ol className="category-list">
+        {categories.map((c, i) => {
+          const draft = draftFor(c);
+          const dirty = isDirty(c);
+          return (
+            <li key={c.id} className="category-row">
+              <span className="row-move">
+                <button type="button" onClick={() => void move(i, -1)} disabled={busy || i === 0} aria-label={`Move ${c.name} up`}>
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void move(i, 1)}
+                  disabled={busy || i === categories.length - 1}
+                  aria-label={`Move ${c.name} down`}
+                >
+                  ↓
+                </button>
+              </span>
+              <input
+                type="color"
+                value={draft.color}
+                onChange={(e) => setDraft(c, { color: e.target.value })}
+                aria-label={`${c.name} color`}
+              />
+              <input
+                className="row-name"
+                value={draft.name}
+                onChange={(e) => setDraft(c, { name: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && dirty && void save(c)}
+                maxLength={50}
+                aria-label="Category name"
+              />
+              <span className="row-count">{counts.get(c.name) ?? 0}</span>
+              {dirty ? (
+                <>
+                  <button type="button" className="row-button" onClick={() => void save(c)} disabled={busy}>
+                    Save
+                  </button>
+                  <button type="button" className="row-button quiet" onClick={() => clearDraft(c.id)} disabled={busy}>
+                    Undo
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="row-button danger" onClick={() => void remove(c)} disabled={busy}>
+                  Delete
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+
+      <form className="category-row add-row" onSubmit={add}>
+        <span className="row-move" />
+        <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} aria-label="New category color" />
+        <input
+          className="row-name"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          placeholder="New category"
+          maxLength={50}
+          aria-label="New category name"
+        />
+        <button type="submit" className="row-button" disabled={busy || !normalizeCategory(newName)}>
+          Add
+        </button>
+      </form>
+
+      {strays.length > 0 && (
+        <div className="stray-section">
+          <h3>Not in the list</h3>
+          <p className="manager-hint">
+            Some events use these names. Add them to the list, or move their events into an existing category.
+          </p>
+          {strays.map(([name, count]) => (
+            <div key={name} className="category-row">
+              <span className="row-name stray-name">
+                {name} <span className="row-count">{plural(count)}</span>
+              </span>
+              <button
+                type="button"
+                className="row-button"
+                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff' }, t))}
+                disabled={busy}
+              >
+                Add to list
+              </button>
+              <select
+                value={mergeTargets[name] ?? ''}
+                onChange={(e) => setMergeTargets((m) => ({ ...m, [name]: e.target.value }))}
+                aria-label={`Move ${name} events into`}
+              >
+                <option value="">Move into…</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="row-button"
+                onClick={() => void mergeStray(name)}
+                disabled={busy || !mergeTargets[name]}
+              >
+                Move
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {error && <p className="form-error">{error}</p>}
+
+      <div className="form-actions">
+        <button type="button" className="primary-button" onClick={onClose} disabled={busy}>
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}

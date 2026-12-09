@@ -60,7 +60,7 @@ public class EventRequest : IValidatableObject
         e.Title = Title.Trim();
         e.Description = Description?.Trim() ?? string.Empty;
         e.Location = Location?.Trim() ?? string.Empty;
-        e.Category = Category?.Trim() ?? string.Empty;
+        e.Category = EventLimits.NormalizeCategory(Category);
         // Store as wall-clock time; drop any offset/kind the client sent.
         e.Start = DateTime.SpecifyKind(Start!.Value, DateTimeKind.Unspecified);
         e.End = End is null ? null : DateTime.SpecifyKind(End.Value, DateTimeKind.Unspecified);

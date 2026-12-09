@@ -1,0 +1,155 @@
+using Events.Api.Auth;
+using Events.Api.Contracts;
+using Events.Api.Data;
+using Events.Api.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Events.Api.Controllers;
+
+[ApiController]
+[Route("api/categories")]
+public class CategoriesController(EventsDbContext db, ILogger<CategoriesController> logger) : ControllerBase
+{
+    // Public: the filter bar shows these, in this order.
+    [HttpGet]
+    [AllowAnonymous]
+    public async Task<ActionResult<IEnumerable<CategoryResponse>>> List(CancellationToken ct)
+    {
+        var categories = await db.Categories.AsNoTracking()
+            .OrderBy(c => c.SortOrder).ThenBy(c => c.Name)
+            .ToListAsync(ct);
+        return Ok(categories.Select(CategoryResponse.From));
+    }
+
+    [HttpPost]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public async Task<ActionResult<CategoryResponse>> Create(CategoryRequest request, CancellationToken ct)
+    {
+        var name = EventLimits.NormalizeCategory(request.Name);
+        if (await db.Categories.AnyAsync(c => c.Name == name, ct))
+        {
+            return Conflict(new ProblemDetails { Title = $"There's already a category called {name}." });
+        }
+
+        var nextOrder = await db.Categories.AnyAsync(ct) ? await db.Categories.MaxAsync(c => c.SortOrder, ct) + 1 : 0;
+        var category = new Category { Name = name, Color = request.Color.ToLowerInvariant(), SortOrder = nextOrder };
+        db.Categories.Add(category);
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Category {Name} created by {User}", name, CurrentUser());
+
+        return Ok(CategoryResponse.From(category));
+    }
+
+    // Rename and/or recolor. Events in the category follow the new name, and events still
+    // using the old category color get the new color.
+    [HttpPut("{id:int}")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public async Task<ActionResult<CategoryResponse>> Update(int id, CategoryRequest request, CancellationToken ct)
+    {
+        var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (category is null) return NotFound();
+
+        var name = EventLimits.NormalizeCategory(request.Name);
+        var color = request.Color.ToLowerInvariant();
+        if (name != category.Name && await db.Categories.AnyAsync(c => c.Name == name, ct))
+        {
+            return Conflict(new ProblemDetails { Title = $"There's already a category called {name}. Merge them instead." });
+        }
+
+        var events = await db.Events.Where(x => x.Category == category.Name).ToListAsync(ct);
+        foreach (var e in events)
+        {
+            e.Category = name;
+            if (e.Color == category.Color) e.Color = color;
+            e.UpdatedUtc = DateTime.UtcNow;
+        }
+
+        var oldName = category.Name;
+        category.Name = name;
+        category.Color = color;
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Category {OldName} updated to {Name} by {User}", oldName, name, CurrentUser());
+
+        return Ok(CategoryResponse.From(category));
+    }
+
+    [HttpPut("order")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public async Task<ActionResult<IEnumerable<CategoryResponse>>> Reorder(CategoryOrderRequest request, CancellationToken ct)
+    {
+        var categories = await db.Categories.ToListAsync(ct);
+        if (request.Ids.Count != categories.Count || request.Ids.Distinct().Count() != categories.Count
+            || categories.Any(c => !request.Ids.Contains(c.Id)))
+        {
+            return BadRequestMessage("Send every category id exactly once.");
+        }
+
+        for (var i = 0; i < request.Ids.Count; i++)
+        {
+            categories.First(c => c.Id == request.Ids[i]).SortOrder = i;
+        }
+        await db.SaveChangesAsync(ct);
+
+        return Ok(categories.OrderBy(c => c.SortOrder).Select(CategoryResponse.From));
+    }
+
+    [HttpPost("merge")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public async Task<ActionResult<CategoryResponse>> Merge(CategoryMergeRequest request, CancellationToken ct)
+    {
+        var target = await db.Categories.FirstOrDefaultAsync(c => c.Id == request.Into, ct);
+        if (target is null) return NotFound();
+
+        var from = EventLimits.NormalizeCategory(request.From);
+        if (from == target.Name) return BadRequestMessage("Pick a different category to merge into.");
+
+        var source = await db.Categories.FirstOrDefaultAsync(c => c.Name == from, ct);
+        var events = await db.Events.Where(x => x.Category == from).ToListAsync(ct);
+        foreach (var e in events)
+        {
+            e.Category = target.Name;
+            if (source is null || e.Color == source.Color) e.Color = target.Color;
+            e.UpdatedUtc = DateTime.UtcNow;
+        }
+        if (source is not null) db.Categories.Remove(source);
+
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Category {From} merged into {Into} ({Count} events) by {User}",
+            from, target.Name, events.Count, CurrentUser());
+
+        return Ok(CategoryResponse.From(target));
+    }
+
+    // Events in the deleted category are kept, with no category.
+    [HttpDelete("{id:int}")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (category is null) return NotFound();
+
+        var events = await db.Events.Where(x => x.Category == category.Name).ToListAsync(ct);
+        foreach (var e in events)
+        {
+            e.Category = string.Empty;
+            e.UpdatedUtc = DateTime.UtcNow;
+        }
+        db.Categories.Remove(category);
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Category {Name} deleted by {User} ({Count} events uncategorized)",
+            category.Name, CurrentUser(), events.Count);
+
+        return NoContent();
+    }
+
+    private ActionResult BadRequestMessage(string message)
+    {
+        ModelState.AddModelError(string.Empty, message);
+        return ValidationProblem(ModelState);
+    }
+
+    private string CurrentUser() =>
+        User.FindFirst("preferred_username")?.Value ?? User.FindFirst("oid")?.Value ?? "unknown";
+}

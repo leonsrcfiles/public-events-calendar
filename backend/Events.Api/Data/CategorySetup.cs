@@ -1,0 +1,72 @@
+using Events.Api.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace Events.Api.Data;
+
+// Runs at startup, in every environment.
+public static class CategorySetup
+{
+    // The starting list, in display order. After the first run, admins manage categories in the admin portal.
+    private static readonly (string Name, string Color)[] Defaults =
+    [
+        ("DANCE", "#2563eb"),
+        ("ART", "#9333ea"),
+        ("SOCIAL", "#059669"),
+        ("CRUISE", "#ea580c"),
+        ("KINK", "#b91c1c"),
+        ("DRAG", "#db2777"),
+        ("SPORTS", "#14b8a6"),
+        ("FURRY", "#f97316"),
+        ("TRANS", "#6366f1"),
+        ("LEATHER", "#facc15"),
+        ("OTHER", "#f43f5e"),
+    ];
+
+    /// <param name="databaseCreated">True when EnsureCreated just made a new database.</param>
+    public static void Initialize(EventsDbContext db, bool databaseCreated)
+    {
+        var tableCreated = EnsureTable(db);
+
+        // Seed only when the table is new, so deleting every category doesn't bring the defaults back.
+        if ((databaseCreated || tableCreated) && !db.Categories.Any())
+        {
+            var order = 0;
+            db.Categories.AddRange(Defaults.Select(d => new Category { Name = d.Name, Color = d.Color, SortOrder = order++ }));
+            db.SaveChanges();
+        }
+
+        // Events saved before categories were managed may say "Art", "art " etc. Store them all as "ART".
+        foreach (var e in db.Events.Where(x => x.Category != ""))
+        {
+            var normalized = EventLimits.NormalizeCategory(e.Category);
+            if (e.Category != normalized) e.Category = normalized;
+        }
+        db.SaveChanges();
+    }
+
+    // EnsureCreated doesn't add new tables to an existing SQLite file, so add this one by hand.
+    // (When moving to Azure SQL with migrations, a migration replaces this.)
+    private static bool EnsureTable(EventsDbContext db)
+    {
+        if (!db.Database.IsSqlite()) return false;
+
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'Categories'";
+            if (Convert.ToInt64(cmd.ExecuteScalar()) > 0) return false;
+        }
+
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE "Categories" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_Categories" PRIMARY KEY AUTOINCREMENT,
+                "Name" TEXT NOT NULL,
+                "Color" TEXT NOT NULL,
+                "SortOrder" INTEGER NOT NULL
+            );
+            CREATE UNIQUE INDEX "IX_Categories_Name" ON "Categories" ("Name");
+            """);
+        return true;
+    }
+}

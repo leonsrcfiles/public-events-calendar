@@ -9,7 +9,9 @@ import '@fullcalendar/react/themes/classic/theme.css';
 import '@fullcalendar/react/themes/classic/palette.css';
 import { eventsApi, type CalendarEvent, type EventInputData } from './api/events';
 import { useAdmin } from './auth/adminContext';
-import { CATEGORY_COLORS } from './categories';
+import { categoriesApi, type Category } from './api/categories';
+import { normalizeCategory } from './categories';
+import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm } from './components/EventForm';
 import { Hero } from './components/Hero';
@@ -26,6 +28,8 @@ const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'conta
 function App() {
   const admin = useAdmin();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [managingCategories, setManagingCategories] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState(ALL);
@@ -51,6 +55,13 @@ function App() {
 
   useEffect(() => {
     let cancelled = false;
+    // Categories only drive the filter bar, so the calendar still works if they fail to load.
+    categoriesApi
+      .list()
+      .then((data) => {
+        if (!cancelled) setCategories(data);
+      })
+      .catch(() => {});
     eventsApi
       .list()
       .then((data) => {
@@ -67,14 +78,21 @@ function App() {
     };
   }, []);
 
-  const categories = useMemo(() => {
-    const fromEvents = events.map((e) => e.category).filter(Boolean);
-    return [...new Set([...Object.keys(CATEGORY_COLORS), ...fromEvents])];
-  }, [events]);
+  // The filter bar shows exactly the managed categories, in the order set in the admin portal.
+  const categoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
+  // If the selected category was renamed or deleted, fall back to all events.
+  const activeCategory = categoryNames.includes(selectedCategory) ? selectedCategory : ALL;
 
   const filteredEvents = events.filter(
-    (event) => selectedCategory === ALL || event.category === selectedCategory,
+    (event) => activeCategory === ALL || normalizeCategory(event.category) === activeCategory,
   );
+
+  // After an admin edits categories, events may have been renamed/moved too, so reload both.
+  async function reloadCategoriesAndEvents() {
+    const [nextCategories, nextEvents] = await Promise.all([categoriesApi.list(), eventsApi.list()]);
+    setCategories(nextCategories);
+    setEvents(nextEvents);
+  }
 
   const upcomingEvents = [...filteredEvents]
     .filter((event) => new Date(event.end ?? event.start) >= new Date())
@@ -161,9 +179,14 @@ function App() {
 
         <div className="topbar-actions">
           {admin.isAdmin && (
-            <button className="small-button" onClick={() => setForm({ event: null })}>
-              + Add event
-            </button>
+            <>
+              <button className="link-button" onClick={() => setManagingCategories(true)}>
+                Categories
+              </button>
+              <button className="small-button" onClick={() => setForm({ event: null })}>
+                + Add event
+              </button>
+            </>
           )}
           {admin.enabled && !admin.account && (
             <button className="link-button" onClick={handleSignIn}>
@@ -205,16 +228,16 @@ function App() {
             <div className="calendar-panel" id="calendar" data-color-scheme="dark">
               <div className="panel-heading">
                 <div>
-                  <h2>What's on</h2>
+                  <h2>What's up</h2>
                 </div>
                 <span className="event-count">{filteredEvents.length} events</span>
               </div>
 
               <div className="category-filters">
-                {[ALL, ...categories].map((category) => (
+                {[ALL, ...categoryNames].map((category) => (
                   <button
                     key={category}
-                    className={`category-button ${selectedCategory === category ? 'active' : ''}`}
+                    className={`category-button ${activeCategory === category ? 'active' : ''}`}
                     onClick={() => setSelectedCategory(category)}
                   >
                     {category}
@@ -253,7 +276,6 @@ function App() {
             <aside className="upcoming-panel" id="upcoming">
               <div className="panel-heading">
                 <div>
-                  <span className="tape tilt-right">Don't miss</span>
                   <h2>Coming up</h2>
                 </div>
               </div>
@@ -350,6 +372,20 @@ function App() {
         </div>
       )}
 
+      {managingCategories && admin.isAdmin && (
+        <div className="modal-backdrop">
+          <div className="event-modal wide">
+            <CategoryManager
+              categories={categories}
+              events={events}
+              getAccessToken={admin.getAccessToken}
+              onChanged={reloadCategoriesAndEvents}
+              onClose={() => setManagingCategories(false)}
+            />
+          </div>
+        </div>
+      )}
+
       {form && (
         <div className="modal-backdrop">
           <div className="event-modal wide">
@@ -357,7 +393,7 @@ function App() {
               key={form.event?.id ?? 'new'}
               event={form.event}
               initialDate={form.initialDate}
-              knownCategories={categories}
+              categories={categories}
               onSave={handleSave}
               onCancel={() => setForm(null)}
             />

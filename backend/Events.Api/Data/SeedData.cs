@@ -14,17 +14,17 @@ public static class SeedData
 
         var now = DateTime.UtcNow;
         db.Events.AddRange(
-            Create("Community Winter Market", new DateTime(2026, 12, 9, 10, 0, 0), "Community",
+            Create("Community Winter Market", new DateTime(2026, 12, 9, 10, 0, 0), "SOCIAL",
                 "Explore local vendors, handmade gifts, and seasonal treats.", "Downtown Community Center", "#2563eb", now),
-            Create("Holiday Volunteer Day", new DateTime(2026, 12, 12, 9, 0, 0), "Volunteer",
+            Create("Holiday Volunteer Day", new DateTime(2026, 12, 12, 9, 0, 0), "OTHER",
                 "Help organize donations and support local families.", "Community Food Bank", "#059669", now),
-            Create("Local Artists Showcase", new DateTime(2026, 12, 15, 18, 0, 0), "Arts",
+            Create("Local Artists Showcase", new DateTime(2026, 12, 15, 18, 0, 0), "ART",
                 "An evening celebrating local artists and creative work.", "Arts & Culture Center", "#9333ea", now),
-            Create("Neighborhood Run", new DateTime(2026, 12, 19, 8, 0, 0), "Fitness",
+            Create("Neighborhood Run", new DateTime(2026, 12, 19, 8, 0, 0), "SPORTS",
                 "A casual community run. All fitness levels welcome.", "Riverside Park", "#ea580c", now),
-            Create("Winter Craft Workshop", new DateTime(2026, 12, 21, 13, 0, 0), "Arts",
+            Create("Winter Craft Workshop", new DateTime(2026, 12, 21, 13, 0, 0), "ART",
                 "Learn seasonal crafting techniques with local instructors.", "Public Library", "#9333ea", now),
-            Create("New Year Community Celebration", new DateTime(2026, 12, 31, 19, 0, 0), "Community",
+            Create("New Year Community Celebration", new DateTime(2026, 12, 31, 19, 0, 0), "SOCIAL",
                 "Celebrate the end of the year with your community.", "Town Square", "#2563eb", now));
 
         db.SaveChanges();

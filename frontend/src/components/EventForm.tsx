@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import type { CalendarEvent, EventInputData } from '../api/events';
-import { CATEGORY_COLORS } from '../categories';
+import type { Category } from '../api/categories';
+import { normalizeCategory } from '../categories';
 
 type Props = {
   /** Existing event to edit, or null to create a new one. */
   event: CalendarEvent | null;
   /** Pre-filled start date (YYYY-MM-DD) when creating from a calendar click. */
   initialDate?: string;
-  knownCategories: string[];
+  /** The managed category list, in display order. */
+  categories: Category[];
   onSave: (data: EventInputData) => Promise<void>;
   onCancel: () => void;
 };
@@ -16,13 +18,13 @@ type Props = {
 const toInputValue = (value: string | null | undefined) => (value ? value.slice(0, 16) : '');
 const toApiValue = (value: string) => (value ? `${value}:00` : null);
 
-export function EventForm({ event, initialDate, knownCategories, onSave, onCancel }: Props) {
+export function EventForm({ event, initialDate, categories, onSave, onCancel }: Props) {
   const [title, setTitle] = useState(event?.title ?? '');
   const [start, setStart] = useState(
     toInputValue(event?.start) || (initialDate ? `${initialDate}T18:00` : ''),
   );
   const [end, setEnd] = useState(toInputValue(event?.end));
-  const [category, setCategory] = useState(event?.category ?? '');
+  const [category, setCategory] = useState(normalizeCategory(event?.category ?? ''));
   const [color, setColor] = useState(event?.color ?? '#ffffff');
   const [location, setLocation] = useState(event?.location ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
@@ -31,7 +33,8 @@ export function EventForm({ event, initialDate, knownCategories, onSave, onCance
 
   function handleCategoryChange(value: string) {
     setCategory(value);
-    if (CATEGORY_COLORS[value]) setColor(CATEGORY_COLORS[value]);
+    const match = categories.find((c) => c.name === value);
+    if (match) setColor(match.color);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -49,7 +52,7 @@ export function EventForm({ event, initialDate, knownCategories, onSave, onCance
         title: title.trim(),
         start: toApiValue(start)!,
         end: toApiValue(end),
-        category: category.trim(),
+        category,
         color,
         location: location.trim(),
         description: description.trim(),
@@ -88,17 +91,18 @@ export function EventForm({ event, initialDate, knownCategories, onSave, onCance
       <div className="form-row">
         <label>
           Category
-          <input
-            list="event-categories"
-            value={category}
-            onChange={(e) => handleCategoryChange(e.target.value)}
-            maxLength={50}
-          />
-          <datalist id="event-categories">
-            {knownCategories.map((c) => (
-              <option key={c} value={c} />
+          <select value={category} onChange={(e) => handleCategoryChange(e.target.value)}>
+            <option value="">No category</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.name}>
+                {c.name}
+              </option>
             ))}
-          </datalist>
+            {/* An older event can have a category that's no longer listed: keep it selectable. */}
+            {category && !categories.some((c) => c.name === category) && (
+              <option value={category}>{category} (not in list)</option>
+            )}
+          </select>
         </label>
         <label className="color-field">
           Color

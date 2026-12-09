@@ -105,7 +105,8 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
-    db.Database.EnsureCreated();
+    var created = db.Database.EnsureCreated();
+    CategorySetup.Initialize(db, created);
     if (app.Environment.IsDevelopment())
     {
         SeedData.Initialize(db);
