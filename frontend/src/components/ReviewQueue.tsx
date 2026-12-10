@@ -36,6 +36,7 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
   const [items, setItems] = useState<Suggestion[] | null>(null);
   const [status, setStatus] = useState<BotStatus | null>(null);
   const [scope, setScope] = useState('');
+  const [includeDismissed, setIncludeDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,7 +82,8 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     setBusy(true);
     setError(null);
     try {
-      await botApi.run(scope ? Number(scope) : null, await getAccessToken());
+      await botApi.run(scope ? Number(scope) : null, await getAccessToken(), includeDismissed);
+      setIncludeDismissed(false); // a one-off: the next check skips dismissed events again
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't start the check.");
@@ -153,6 +155,17 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
             </option>
           ))}
         </select>
+        <label
+          className="bot-include-dismissed"
+          title="Suggest again events you dismissed before (just for this check)"
+        >
+          <input
+            type="checkbox"
+            checked={includeDismissed}
+            onChange={(e) => setIncludeDismissed(e.target.checked)}
+          />{' '}
+          Include ones I dismissed
+        </label>
         <button
           type="button"
           className="row-button"

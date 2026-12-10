@@ -44,7 +44,7 @@ public class BotController(
             return NotFound();
         }
 
-        var run = await bot.StartAsync(request.LocationId, "manual");
+        var run = await bot.StartAsync(request.LocationId, "manual", request.IncludeDismissed);
         if (run is null) return Conflict(new ProblemDetails { Title = "The bot is already checking. Wait for it to finish." });
         return Accepted(BotRunResponse.From(run));
     }

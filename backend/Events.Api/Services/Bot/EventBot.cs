@@ -7,8 +7,8 @@ using Microsoft.Extensions.Options;
 namespace Events.Api.Services.Bot;
 
 // Checks each location's events page and saves the events it finds as suggestions for an admin to review.
-// Squarespace events lists (like Kremwerk's) are read straight from the HTML; other pages are read by Claude,
-// only when they've changed. One run at a time; runs happen in the background.
+// Squarespace events lists (like Kremwerk's) and pages listing regular nights in sentences (like Pony's) are read
+// straight from the HTML; other pages are read by Claude, only when they've changed. One run at a time; runs happen in the background.
 // (Instagram isn't read automatically: most venue accounts are age-restricted. Admins paste posts instead.)
 public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<EventBot> logger)
 {
@@ -20,7 +20,10 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
     public bool IsRunning => gate.CurrentCount == 0;
 
     /// <summary>Starts a run in the background (all locations, or one). Returns null if a run is already going.</summary>
-    public async Task<BotRun?> StartAsync(int? locationId, string trigger)
+    /// <param name="includeDismissed">
+    /// Suggest again what the admin dismissed before, and re-read pages already read (a "start over" check).
+    /// </param>
+    public async Task<BotRun?> StartAsync(int? locationId, string trigger, bool includeDismissed = false)
     {
         if (!await gate.WaitAsync(0)) return null;
         try
@@ -35,7 +38,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
             db.BotRuns.Add(run);
             await db.SaveChangesAsync();
 
-            _ = Task.Run(() => RunThenReleaseAsync(run.Id, locationId));
+            _ = Task.Run(() => RunThenReleaseAsync(run.Id, locationId, includeDismissed));
             return run;
         }
         catch
@@ -45,11 +48,11 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         }
     }
 
-    private async Task RunThenReleaseAsync(int runId, int? locationId)
+    private async Task RunThenReleaseAsync(int runId, int? locationId, bool includeDismissed)
     {
         try
         {
-            await RunAsync(runId, locationId, lifetime.ApplicationStopping);
+            await RunAsync(runId, locationId, includeDismissed, lifetime.ApplicationStopping);
         }
         catch (Exception ex)
         {
@@ -61,7 +64,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         }
     }
 
-    private async Task RunAsync(int runId, int? locationId, CancellationToken ct)
+    private async Task RunAsync(int runId, int? locationId, bool includeDismissed, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var sp = scope.ServiceProvider;
@@ -91,7 +94,10 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 Note($"Category keywords gave {Plural(recategorized, "waiting event")} a category.");
             }
 
-            var builder = await SuggestionBuilder.CreateAsync(db, images, options.MaxDaysAhead, includeDismissed: true, ct);
+            if (includeDismissed) Note("Including events you dismissed before.");
+
+            // Normally dismissed events count as known, so they aren't suggested again; not when asked to include them.
+            var builder = await SuggestionBuilder.CreateAsync(db, images, options.MaxDaysAhead, includeDismissed: !includeDismissed, ct);
             var locations = builder.Locations
                 .Where(l => l.EventsUrl != "" && (locationId == null || l.Id == locationId))
                 .ToList();
@@ -145,13 +151,26 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                            (direct.Merged > 0 ? $", {Plural(direct.Merged, "more date")} folded into repeating events." : ".");
                 }
 
+                // Regular nights in sentences ("2nd Fridays starting at 9pm…", like Pony's page): one repeating event each.
+                var nights = RegularNights.Parse(html, baseUri, builder.Today);
+                if (nights.Count > 0)
+                {
+                    var regular = await builder.AddAsync(nights, [], location, location.EventsUrl, SuggestionBuilder.RegularNightsSourceKey, ct,
+                        (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                    run.PostsRead++;
+                    run.EventsFound += regular.Added.Count;
+                    return $"{Plural(nights.Count, "regular night")} on the page, {regular.Added.Count} new" +
+                           (regular.Duplicates > 0 ? $", {regular.Duplicates} already known." : ".");
+                }
+
                 if (!claude.IsConfigured)
                 {
                     throw new BotSourceException("This page needs Claude to read it, and Claude isn't set up yet (see docs/EVENT_BOT_SETUP.md).");
                 }
 
                 var page = WebPageReader.ToPost(location.EventsUrl, html, baseUri);
-                if (await db.ProcessedPosts.AnyAsync(p => p.Key == page.Key, ct)) return "no changes since the last check.";
+                var readBefore = await db.ProcessedPosts.FirstOrDefaultAsync(p => p.Key == page.Key, ct);
+                if (readBefore is not null && !includeDismissed) return "no changes since the last check.";
 
                 var pageImages = await DownloadImagesAsync(imageHttp, page.ImageUrls, Math.Clamp(options.MaxImagesPerPage, 0, 10), ct);
                 var found = await claude.ReadAsync(new PostToRead(
@@ -159,13 +178,21 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     builder.Locations.Select(l => l.Name).ToList(), builder.Today), ct);
                 var result = await builder.AddAsync(found, pageImages, location, page.Url, page.Key, ct);
 
-                db.ProcessedPosts.Add(new ProcessedPost
+                if (readBefore is null)
                 {
-                    Key = page.Key,
-                    LocationId = location.Id,
-                    EventsFound = result.Added.Count,
-                    ProcessedUtc = DateTime.UtcNow,
-                });
+                    db.ProcessedPosts.Add(new ProcessedPost
+                    {
+                        Key = page.Key,
+                        LocationId = location.Id,
+                        EventsFound = result.Added.Count,
+                        ProcessedUtc = DateTime.UtcNow,
+                    });
+                }
+                else
+                {
+                    readBefore.EventsFound = result.Added.Count;
+                    readBefore.ProcessedUtc = DateTime.UtcNow;
+                }
                 run.PostsRead++;
                 run.EventsFound += result.Added.Count;
 

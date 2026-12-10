@@ -22,12 +22,13 @@ public static class LocationSetup
 
     // Events pages the event bot reads, by location name. Filled in once, when the EventsUrl column is
     // added (or for the starting list). Admins change them under Locations.
-    // Starting with Kremwerk only, as a test. Other pages found: MASSIVE https://www.massive.club/calendar,
-    // THE CUFF https://cuffcomplex.com/events, PONY https://www.ponyseattle.com/,
-    // THE EAGLE http://www.seattleeagle.com/Events.html (add them under Locations when ready).
+    // Kremwerk and Pony to start. Other pages found: MASSIVE https://www.massive.club/calendar,
+    // THE CUFF https://cuffcomplex.com/events, THE EAGLE http://www.seattleeagle.com/Events.html
+    // (add them under Locations when ready).
     private static readonly Dictionary<string, string> DefaultEventsPages = new(StringComparer.OrdinalIgnoreCase)
     {
         ["KREMWERK"] = "https://www.kremwerk.com/upcoming",
+        ["PONY"] = "https://www.ponyseattle.com/",
     };
 
     /// <param name="databaseCreated">True when EnsureCreated just made a new database.</param>

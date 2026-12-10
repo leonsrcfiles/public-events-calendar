@@ -10,14 +10,20 @@ Events get there two ways:
    (Seattle time) and whenever you press **Check now**.
    - **Squarespace events lists** (like Kremwerk's) are read straight from the page: exact times, room, flyer
      and description, with **no Claude key and no cost**. Each event links to its own page on the venue's site.
+   - **Pages that list regular nights in sentences** (like Pony's: "2nd Fridays starting at 9pm…") are also read
+     straight from the page, free. Each night becomes one repeating event from its next date on ("Every Tuesday",
+     "1st Thursday", "Last Wednesday"…), with its banner as the flyer. A night with no time stated comes in at 9 PM,
+     marked "Time not stated". "Every other week" nights are left out, since the calendar can't repeat that way.
    - **Other pages** are read by Claude, and only when they've changed since the last check.
 2. **Paste a post (by hand).** Instagram can't be read automatically, because most venue accounts are
    age-restricted. Instead, screenshot a flyer or post, open To review, click the paste box and press **Ctrl+V**.
    Add the caption text too if it has details. Then press **Read with Claude**. If it finds one event, the event form
    opens right away. If it finds several (a monthly lineup flyer, say), they're added to the list.
 
-Both skip events that are already on the calendar or waiting for review (same day, similar title). The daily check
-also skips events you dismissed before.
+Both skip events that are already on the calendar or waiting for review (same day, similar title). An event you
+delete from the calendar can be found again. The daily check also skips events you dismissed before. To get those
+back, tick **Include ones I dismissed** next to **Check now** (just for that check; it also re-reads pages that
+Claude read before, so it can cost a little on those).
 
 ## Categories from keywords
 
@@ -34,14 +40,14 @@ When the bot finds an event, it looks for those words in the event's title and d
 
 ## Starting events pages
 
-To start, only **KREMWERK** has one (https://www.kremwerk.com/upcoming), filled in automatically as a test.
-When you're happy with it, paste these into the Events page column under Locations:
+**KREMWERK** (https://www.kremwerk.com/upcoming) was filled in automatically as a test. For **PONY**, paste
+https://www.ponyseattle.com/ into its Events page under Locations (a brand-new database fills it in by itself).
+When you're ready, paste these too:
 
 | Location | Events page |
 |---|---|
 | MASSIVE | https://www.massive.club/calendar |
 | THE CUFF | https://cuffcomplex.com/events |
-| PONY | https://www.ponyseattle.com/ (lists its weekly and monthly nights) |
 | THE EAGLE | http://www.seattleeagle.com/Events.html |
 
 IMPACT EVENTS, TRANS NIGHT AT LINDAS, THE MERCURY and DIESEL didn't have an events page I could find, so use
@@ -88,7 +94,8 @@ The daily check runs inside the API, so turn on **Always On** in App Service, or
 
 - `Services/Bot/EventBot.cs` runs a check. For each location with an `EventsUrl`, `WebPageReader` fetches the page.
   If it's a Squarespace events list, `SquarespaceEvents` parses it directly (times come from each event's Google
-  Calendar link, in UTC). Otherwise the page is turned into text, and if it changed since the last read (`ProcessedPosts`),
+  Calendar link, in UTC). If it lists regular nights in sentences, `RegularNights` turns each into a repeating event
+  (SourceKey `regular-nights`, no per-event link). Otherwise the page is turned into text, and if it changed since the last read (`ProcessedPosts`),
   `ClaudeEventReader` reads it. Either way, `SuggestionBuilder` saves new events as `EventSuggestions`.
 - `POST /api/suggestions/read` (Paste a post) takes form fields `text`, optional `locationId` and up to 4 `files`.
   The browser shrinks screenshots to 1568px JPEG first. Without a location, Claude names the venue and it's matched to the

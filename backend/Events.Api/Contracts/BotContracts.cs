@@ -26,7 +26,8 @@ public record SuggestionResponse(
 public record PasteResponse(int Found, IEnumerable<SuggestionResponse> Added, int Duplicates, int OutOfRange);
 
 /// <summary>Check one location (by id) or, when LocationId is null, all of them.</summary>
-public record BotRunRequest(int? LocationId);
+/// <param name="IncludeDismissed">Suggest again events the admin dismissed before (and re-read pages read before).</param>
+public record BotRunRequest(int? LocationId, bool IncludeDismissed = false);
 
 public record BotRunResponse(
     int Id,

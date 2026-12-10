@@ -67,6 +67,9 @@ public class SuggestionBuilder
     /// </summary>
     public const string ListedRepeatSourceKey = "squarespace-repeat";
 
+    /// <summary>SourceKey of repeating suggestions read from a page of regular nights (RegularNights, e.g. Pony's).</summary>
+    public const string RegularNightsSourceKey = "regular-nights";
+
     private readonly EventsDbContext db;
     private readonly EventImages images;
     private readonly List<KnownEvent> known;
@@ -103,9 +106,11 @@ public class SuggestionBuilder
             .Select(e => new { e.Title, e.Start, e.End, e.Location, e.Recurrence, Link = "" }).ToListAsync(ct);
         // Only suggestions from a venue's events list carry the event's own page; for others SourceUrl is the
         // whole events page (or empty), which says nothing about which event it was.
+        // An approved suggestion stops counting once its event is deleted from the calendar, so it can be found again.
         var suggestions = await db.EventSuggestions.AsNoTracking()
             .Where(s => (s.Start >= from || s.Recurrence != "")
-                        && (s.Status == SuggestionStatus.Pending || s.Status == SuggestionStatus.Approved
+                        && (s.Status == SuggestionStatus.Pending
+                            || (s.Status == SuggestionStatus.Approved && (s.EventId == null || db.Events.Any(e => e.Id == s.EventId)))
                             || (includeDismissed && s.Status == SuggestionStatus.Dismissed)))
             .Select(s => new { s.Title, s.Start, s.End, s.Location, s.Recurrence, Link = s.SourceKey == ListedSourceKey ? s.SourceUrl : "" })
             .ToListAsync(ct);

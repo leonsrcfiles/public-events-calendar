@@ -77,6 +77,7 @@ export const suggestionsApi = {
 export const botApi = {
   status: (token: string) => request<BotStatus>('/api/bot/status', {}, token),
   /** Starts a check of one location, or all when locationId is null. */
-  run: (locationId: number | null, token: string) =>
-    request<BotRun>('/api/bot/run', { method: 'POST', body: JSON.stringify({ locationId }) }, token),
+  /** includeDismissed: suggest again events dismissed before (and re-read pages read before). */
+  run: (locationId: number | null, token: string, includeDismissed = false) =>
+    request<BotRun>('/api/bot/run', { method: 'POST', body: JSON.stringify({ locationId, includeDismissed }) }, token),
 };
