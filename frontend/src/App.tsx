@@ -363,11 +363,11 @@ function App() {
         <a href="/" className="brand">
           <span className="brand-mark" aria-hidden="true">✦</span>
           <span>LEONS QUEER CALENDAR</span>
+          <span className="brand-mark" aria-hidden="true">✦</span>
         </a>
 
         <nav className="top-nav">
           <a href="#calendar">Calendar</a>
-          <a href="#upcoming">Coming up</a>
           <a href={CONTACT_HASH} aria-current={page === 'contact' ? 'page' : undefined}>
             Contact
           </a>
@@ -597,9 +597,7 @@ function App() {
 
       <footer className="footer">
         <span className="footer-brand">Leons Queer Calendar</span>
-        <a className="footer-link" href={CONTACT_HASH}>
-          Contact Leon
-        </a>
+      
         <span>Seattle, WA</span>
       </footer>
 

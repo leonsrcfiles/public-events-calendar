@@ -135,12 +135,6 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
       {status?.claudeReady && (
         <PastePost locations={locations} getAccessToken={getAccessToken} onRead={(r) => void handleRead(r)} />
       )}
-      {status && !status.claudeReady && (
-        <p className="review-warning">
-          Paste a post needs a Claude API key, which isn’t set up yet (see docs/EVENT_BOT_SETUP.md). Squarespace events
-          pages like Kremwerk’s are read without it.
-        </p>
-      )}
 
       <h3>Events pages</h3>
       <div className="bot-bar">
@@ -164,7 +158,7 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
             checked={includeDismissed}
             onChange={(e) => setIncludeDismissed(e.target.checked)}
           />{' '}
-          Include ones I dismissed
+          Include All
         </label>
         <button
           type="button"

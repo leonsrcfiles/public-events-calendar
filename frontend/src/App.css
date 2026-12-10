@@ -127,10 +127,10 @@
 .hero {
   position: relative;
   overflow: hidden;
-  min-height: clamp(220px, 34vh, 320px);
   display: grid;
   place-items: center;
-  padding: 28px 1.5% 32px;
+  /* Just enough room that the glow isn't clipped: the title itself fills the box */
+  padding: 10px 12px;
   background: #000;
   isolation: isolate;
 }
@@ -192,30 +192,39 @@
   text-shadow: var(--glow);
 }
 
-/* Title — spans the full header width.
-   In Codystar this text is ~13.6em wide, so 100cqw / 13.7 fills the box edge to edge. */
+/* Title — the dots fill the header box edge to edge, measured from the Codystar font file:
+   - the visible dots of "LEONS QUEER CALENDAR" (stroke included) are 13.12em wide, so 100cqw / 13.12 spans the box;
+   - the L starts 0.051em in from the line start, which text-indent pulls back;
+   - the dots run from 0.78em above the baseline to 0.13em below (Q's tail), so line-height 0.94
+     leaves only ~0.03em above and below instead of the font's built-in spacing.
+   Codystar has no bold weight, so the white stroke fattens each dot to make it read bolder. */
 .marquee-title {
   margin: 0;
   width: 100%;
   font-family: var(--font-lights);
   font-weight: 400;
-  font-size: calc(100cqw / 13.7);
-  letter-spacing: 0.02em;
-  line-height: 1;
+  font-size: calc(100cqw / 13.12);
+  letter-spacing: 0;
+  -webkit-text-stroke: 0.02em #fff;
+  paint-order: stroke fill;
+  line-height: 0.94;
   white-space: nowrap;
-  text-align: center;
+  text-align: left;
+  text-indent: -0.051em;
   color: #fff;
   text-shadow: var(--glow);
 }
 
+/* Tagline — sits below the hero box, on the page background */
 .hero-tagline {
-  margin: 0;
+  margin: 14px auto 0;
+  padding: 0 14px;
   font-family: var(--font-sans);
   font-weight: 300;
-  letter-spacing: 0.02em;
-  font-size: clamp(17px, 2.2vw, 24px);
-  color: var(--paper);
-  max-width: 34ch;
+  letter-spacing: 0.12em;
+  font-size: clamp(11px, 1.1vw, 14px);
+  color: var(--smoke);
+  text-align: center;
 }
 
 /* ───────────── Layout ───────────── */
@@ -265,6 +274,14 @@
   font-size: clamp(30px, 3.6vw, 44px);
   line-height: 1;
   color: var(--white);
+}
+
+/* "Coming up" matches the calendar's Month Year title (.cal-title) */
+.upcoming-panel .panel-heading h2 {
+  font-weight: 700;
+  font-stretch: 100%;
+  letter-spacing: -0.01em;
+  font-size: clamp(22px, 2.4vw, 30px);
 }
 
 /* Strip of masking tape */
@@ -1075,30 +1092,32 @@ div.color-field {
   }
 
   .hero {
-    min-height: 200px;
-    padding: 28px 14px 32px;
+    padding: 10px;
   }
 
   /* Stack the words on phones, each one sized to span the full width */
   .marquee-title {
     white-space: normal;
-    line-height: 0.95;
+    text-indent: 0;
   }
 
   .marquee-word {
     display: block;
+    margin-left: -0.02em;
   }
 
+  /* Each word's dot width from the font file, so it spans the full width */
   .marquee-title > span:nth-child(1) .marquee-word {
-    font-size: calc(100cqw / 3.56); /* LEONS */
+    font-size: calc(100cqw / 3.34); /* LEONS */
+    margin-left: -0.051em;
   }
 
   .marquee-title > span:nth-child(2) .marquee-word {
-    font-size: calc(100cqw / 3.63); /* QUEER */
+    font-size: calc(100cqw / 3.44); /* QUEER */
   }
 
   .marquee-title > span:nth-child(3) .marquee-word {
-    font-size: calc(100cqw / 5.76); /* CALENDAR */
+    font-size: calc(100cqw / 5.51); /* CALENDAR */
   }
 
   .hero-kicker {

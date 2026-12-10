@@ -31,7 +31,7 @@ Events get there two ways:
 An end more than a day after the start is usually a typo on the venue's site, so it's left off, with a note in
 To review saying what the site said. Both skip events that are already on the calendar or waiting for review (same day, similar title). An event you
 delete from the calendar can be found again. The daily check also skips events you dismissed before. To get those
-back, tick **Include ones I dismissed** next to **Check now** (just for that check; it also re-reads pages that
+back, tick **Include All** next to **Check now** (just for that check; it also re-reads pages that
 Claude read before, so it can cost a little on those).
 
 ## Categories from keywords
