@@ -73,8 +73,17 @@ public class SuggestionBuilder
     /// <summary>SourceKey of suggestions read from Partiful event pages (PartifulEvents), where SourceUrl is the event's page.</summary>
     public const string PartifulSourceKey = "partiful";
 
-    /// <summary>Sources whose SourceUrl is the event's own page, so the link alone tells events apart.</summary>
-    private static bool HasOwnPage(string sourceKey) => sourceKey is ListedSourceKey or PartifulSourceKey;
+    /// <summary>SourceKey of suggestions read from a page's schema.org event data (StructuredEvents, e.g. Massive's).</summary>
+    public const string StructuredSourceKey = "schema-event";
+
+    /// <summary>
+    /// Sources whose SourceUrl is the event's own page (or ticket page), so the link alone tells events apart.
+    /// An event from such a source that had no link of its own is saved with "-nolink" added to the key instead,
+    /// since its SourceUrl is then the whole events page, shared with other events.
+    /// </summary>
+    private static bool HasOwnPage(string sourceKey) => sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey;
+
+    private const string NoLinkSuffix = "-nolink";
 
     private readonly EventsDbContext db;
     private readonly EventImages images;
@@ -118,7 +127,11 @@ public class SuggestionBuilder
                         && (s.Status == SuggestionStatus.Pending
                             || (s.Status == SuggestionStatus.Approved && (s.EventId == null || db.Events.Any(e => e.Id == s.EventId)))
                             || (includeDismissed && s.Status == SuggestionStatus.Dismissed)))
-            .Select(s => new { s.Title, s.Start, s.End, s.Location, s.Recurrence, Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey ? s.SourceUrl : "" })
+            .Select(s => new
+            {
+                s.Title, s.Start, s.End, s.Location, s.Recurrence,
+                Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey || s.SourceKey == StructuredSourceKey ? s.SourceUrl : "",
+            })
             .ToListAsync(ct);
 
         // Skipped dates of a repeating event count as known too, so the bot doesn't bring back a date the admin took out.
@@ -244,7 +257,11 @@ public class SuggestionBuilder
                 End = f.End,
                 Recurrence = f.Recurrence,
                 SourceUrl = Cut(link.Length > 0 ? link : sourceUrl, EventLimits.UrlMax),
-                SourceKey = Cut(c.Combined && HasOwnPage(sourceKey) ? ListedRepeatSourceKey : sourceKey, 200),
+                SourceKey = Cut(
+                    !HasOwnPage(sourceKey) ? sourceKey
+                    : c.Combined ? ListedRepeatSourceKey
+                    : link.Length == 0 ? sourceKey + NoLinkSuffix
+                    : sourceKey, 200),
                 Confidence = Cut(f.Confidence, 20),
                 Notes = Cut(notes, 1000),
                 Status = SuggestionStatus.Pending,

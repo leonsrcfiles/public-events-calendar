@@ -7,9 +7,9 @@ using Microsoft.Extensions.Options;
 namespace Events.Api.Services.Bot;
 
 // Checks each location's events page and saves the events it finds as suggestions for an admin to review.
-// Squarespace events lists (like Kremwerk's), pages listing regular nights in sentences (like Pony's) and pages
-// linking to Partiful events (like The Eagle's) are read straight from the HTML; other pages are read by Claude,
-// only when they've changed. One run at a time; runs happen in the background.
+// Squarespace events lists (like Kremwerk's), pages listing regular nights in sentences (like Pony's), pages with
+// schema.org event data (like Massive's) and pages linking to Partiful events (like The Eagle's) are read straight
+// from the HTML; other pages are read by Claude, only when they've changed. One run at a time; runs happen in the background.
 // (Instagram isn't read automatically: most venue accounts are age-restricted. Admins paste posts instead.)
 public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<EventBot> logger)
 {
@@ -162,6 +162,20 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     run.EventsFound += regular.Added.Count;
                     return $"{Plural(nights.Count, "regular night")} on the page, {regular.Added.Count} new" +
                            (regular.Duplicates > 0 ? $", {regular.Duplicates} already known." : ".");
+                }
+
+                // schema.org event data for search engines (like Massive's calendar): read directly, every time.
+                var structured = StructuredEvents.Parse(html, baseUri);
+                if (structured.Count > 0)
+                {
+                    var fromData = await builder.AddAsync(structured, [], location, location.EventsUrl, SuggestionBuilder.StructuredSourceKey, ct,
+                        (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                    run.PostsRead++;
+                    run.EventsFound += fromData.Added.Count;
+                    return $"{Plural(structured.Count, "event")} in the page's event data, {fromData.Added.Count} new" +
+                           (fromData.Duplicates > 0 ? $", {fromData.Duplicates} already known" : "") +
+                           (fromData.OutOfRange > 0 ? $", {fromData.OutOfRange} past or too far ahead" : "") +
+                           (fromData.Merged > 0 ? $", {Plural(fromData.Merged, "more date")} folded into repeating events." : ".");
                 }
 
                 // Flyers linking to Partiful events (like The Eagle's page): open each link and read the event there.
