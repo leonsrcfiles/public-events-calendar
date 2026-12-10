@@ -18,10 +18,12 @@ public static partial class SquarespaceEvents
         html.Contains("eventlist-event--upcoming", StringComparison.Ordinal);
 
     // Categories come from the calendar's category keywords (SuggestionBuilder), not from the site's tags.
-    public static List<FoundEvent> Parse(string html, Uri baseUri)
+    /// <param name="venueName">The location's name: room labels that only repeat it (The Cuff's "Cuff Complex") are left out.</param>
+    public static List<FoundEvent> Parse(string html, Uri baseUri, string venueName = "")
     {
         var doc = new HtmlParser().ParseDocument(html);
         var found = new List<FoundEvent>();
+        var rooms = new List<string>();
 
         foreach (var article in doc.QuerySelectorAll("article.eventlist-event--upcoming"))
         {
@@ -37,7 +39,7 @@ public static partial class SquarespaceEvents
             var tags = article.QuerySelectorAll(".eventlist-cats a").Select(a => Clean(a.TextContent)).Where(t => t.Length > 0).ToList();
 
             var description = Description(article);
-            if (room.Length > 0) description = $"Room: {room}. {description}".Trim();
+            rooms.Add(room);
 
             var notes = new List<string>();
             if (!timeStated) notes.Add("Time not stated.");
@@ -57,8 +59,45 @@ public static partial class SquarespaceEvents
                 ImageUrl: ImageUrl(article, baseUri),
                 Link: Absolute(baseUri, titleLink?.GetAttribute("href"))));
         }
+
+        // Squarespace makes every event 1 hour long unless the venue sets an end (The Cuff never does). When most
+        // events on the page (3 in 4) last exactly 1 hour, those 1-hour ends aren't real: leave them off.
+        // (Kremwerk sets real ends: none of its events is exactly 1 hour.) Odd ends left over, like a night that
+        // "ends" a week later, are dealt with in SuggestionBuilder.
+        static bool OneHour(FoundEvent f) => f.End is { } end && end - f.Start == TimeSpan.FromHours(1);
+        if (found.Count >= 3 && found.Count(OneHour) * 4 >= found.Count * 3)
+        {
+            for (var i = 0; i < found.Count; i++)
+            {
+                if (OneHour(found[i])) found[i] = found[i] with { End = null };
+            }
+        }
+
+        // Rooms help at a venue with several (Kremwerk: Cherry, Timbre Room…), not when every label is the venue itself.
+        var roomsAreVenue = venueName.Trim().Length > 0 && rooms.All(r => r.Length == 0 || SamePlace(r, venueName));
+        for (var i = 0; i < found.Count; i++)
+        {
+            if (rooms[i].Length > 0 && !roomsAreVenue)
+            {
+                found[i] = found[i] with { Description = $"Room: {rooms[i]}. {found[i].Description}".Trim() };
+            }
+        }
         return found;
     }
+
+    // "Cuff Complex" / "The Cuff" vs "THE CUFF": one name's words (without "the") all appear in the other's.
+    private static bool SamePlace(string a, string b)
+    {
+        var wa = PlaceWords(a);
+        var wb = PlaceWords(b);
+        return wa.Count > 0 && wb.Count > 0 && (wa.IsSubsetOf(wb) || wb.IsSubsetOf(wa));
+    }
+
+    private static HashSet<string> PlaceWords(string name) =>
+        Words().Matches(name.ToLowerInvariant()).Select(m => m.Value).Where(w => w != "the").ToHashSet();
+
+    [GeneratedRegex(@"[\p{L}\p{N}]+")]
+    private static partial Regex Words();
 
     // The "Google Calendar" export link: ...&dates=20261211T023000Z/20261211T050000Z (UTC), or 20261210/20261211 for all-day.
     private static (DateTime Start, DateTime? End, bool TimeStated)? TimesFromCalendarLink(IElement article)

@@ -259,6 +259,7 @@ function App() {
       location: s.location,
       category: category?.name ?? '',
       image: s.image,
+      link: s.eventLink ?? '',
       start: s.start,
       end: s.end,
       color: category?.color ?? '#ffffff',
@@ -687,6 +688,17 @@ function App() {
                         selectedEvent.location
                       );
                     })()}
+                  </span>
+                </div>
+              )}
+
+              {selectedEvent.link && isWebUrl(selectedEvent.link) && (
+                <div className="event-detail">
+                  <strong>Link</strong>
+                  <span>
+                    <a className="location-link-out" href={selectedEvent.link} target="_blank" rel="noopener noreferrer">
+                      More info ↗
+                    </a>
                   </span>
                 </div>
               )}

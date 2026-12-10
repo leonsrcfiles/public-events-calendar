@@ -22,6 +22,8 @@ export type Suggestion = {
   notes: string;
   /** Repeat rule when it repeats (start is then the next date), or ''. */
   recurrence: string;
+  /** The event's own page (to fill in the event's link), or '' when it only came from a shared events page. */
+  eventLink: string;
 };
 
 export type BotRun = {

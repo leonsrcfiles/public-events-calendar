@@ -23,6 +23,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         entity.Property(e => e.Category).HasMaxLength(EventLimits.CategoryMax);
         entity.Property(e => e.Color).HasMaxLength(7);
         entity.Property(e => e.Image).HasMaxLength(64);
+        entity.Property(e => e.Link).HasMaxLength(EventLimits.UrlMax);
         entity.Property(e => e.Recurrence).HasMaxLength(Services.RecurrenceRule.MaxLength);
         entity.Property(e => e.ExcludedDates).HasMaxLength(EventLimits.ExcludedDatesMax);
         entity.HasIndex(e => e.Start);

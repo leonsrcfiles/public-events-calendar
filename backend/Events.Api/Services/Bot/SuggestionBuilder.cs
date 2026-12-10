@@ -7,7 +7,11 @@ namespace Events.Api.Services.Bot;
 
 /// <summary>An event already on the calendar or already suggested, to avoid duplicates.</summary>
 /// <param name="Link">The event's own page on a venue's events list (Squarespace), or empty.</param>
-public sealed partial record KnownEvent(string Title, DateTime Start, string Location, string Link)
+/// <param name="NeedsLink">
+/// A one-off calendar event with no link yet that this stands for (the event itself, or the suggestion it was added
+/// from), so a check that finds it again can give it the link it found.
+/// </param>
+public sealed partial record KnownEvent(string Title, DateTime Start, string Location, string Link, Guid? NeedsLink = null)
 {
     public bool LooksLike(string title, DateTime start, string location, string link)
     {
@@ -51,7 +55,8 @@ public sealed partial record KnownEvent(string Title, DateTime Start, string Loc
 
 /// <summary>What happened to the events Claude found in one page or pasted post.</summary>
 /// <param name="Merged">Dates folded into a repeating suggestion (see RepeatFinder), beyond its first date.</param>
-public record AddResult(List<EventSuggestion> Added, int Duplicates, int OutOfRange, int Merged = 0);
+/// <param name="LinksAdded">Calendar events that had no link and got the one found for them.</param>
+public record AddResult(List<EventSuggestion> Added, int Duplicates, int OutOfRange, int Merged = 0, int LinksAdded = 0);
 
 // Turns events Claude found into pending suggestions: skips past/far-off events and duplicates, picks the
 // location and category, saves flyers. Used by the daily/manual check and by "Paste a post".
@@ -82,6 +87,10 @@ public class SuggestionBuilder
     /// since its SourceUrl is then the whole events page, shared with other events.
     /// </summary>
     private static bool HasOwnPage(string sourceKey) => sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey;
+
+    /// <summary>The suggested event's own page, to fill in the event form's link, or empty when there isn't one.</summary>
+    public static string EventLinkOf(EventSuggestion s) =>
+        HasOwnPage(s.SourceKey) && EventLimits.IsWebUrl(s.SourceUrl) ? s.SourceUrl : string.Empty;
 
     private const string NoLinkSuffix = "-nolink";
 
@@ -117,8 +126,17 @@ public class SuggestionBuilder
         var from = today.AddDays(-1).ToDateTime(TimeOnly.MinValue);
 
         // Repeating events and suggestions count once for each of their dates.
-        var events = await db.Events.AsNoTracking().Where(e => e.Start >= from || e.Recurrence != "")
-            .Select(e => new { e.Title, e.Start, e.End, e.Location, e.Recurrence, Link = "" }).ToListAsync(ct);
+        // One-off events without a link can get one from a later check (NeedsLink); a repeating event doesn't, since a
+        // venue's link is for one date. Calendar events' own links aren't used to spot duplicates (an admin may have
+        // typed any page), only suggestions' links are.
+        var eventRows = await db.Events.AsNoTracking().Where(e => e.Start >= from || e.Recurrence != "")
+            .Select(e => new { e.Id, e.Title, e.Start, e.End, e.Location, e.Recurrence, e.Link }).ToListAsync(ct);
+        var needLink = eventRows.Where(e => e.Recurrence == "" && e.Link == "").Select(e => e.Id).ToHashSet();
+        var events = eventRows.Select(e => new
+        {
+            e.Title, e.Start, e.End, e.Location, e.Recurrence, Link = "",
+            NeedsLink = needLink.Contains(e.Id) ? e.Id : (Guid?)null,
+        });
         // Only suggestions from a venue's events list carry the event's own page; for others SourceUrl is the
         // whole events page (or empty), which says nothing about which event it was.
         // An approved suggestion stops counting once its event is deleted from the calendar, so it can be found again.
@@ -131,17 +149,23 @@ public class SuggestionBuilder
             {
                 s.Title, s.Start, s.End, s.Location, s.Recurrence,
                 Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey || s.SourceKey == StructuredSourceKey ? s.SourceUrl : "",
+                s.Status, s.EventId,
             })
             .ToListAsync(ct);
 
         // Skipped dates of a repeating event count as known too, so the bot doesn't bring back a date the admin took out.
         var known = new List<KnownEvent>();
-        foreach (var x in events.Concat(suggestions))
+        var all = events.Concat(suggestions.Select(s => new
+        {
+            s.Title, s.Start, s.End, s.Location, s.Recurrence, s.Link,
+            NeedsLink = s.Status == SuggestionStatus.Approved && s.EventId is { } id && needLink.Contains(id) ? s.EventId : null,
+        }));
+        foreach (var x in all)
         {
             foreach (var (start, _) in Series.Occurrences(x.Start, x.End, x.Recurrence, string.Empty,
                          today.AddDays(-1), today.AddDays(maxDaysAhead + 7)))
             {
-                known.Add(new KnownEvent(x.Title, start, x.Location, x.Link));
+                known.Add(new KnownEvent(x.Title, start, x.Location, x.Link, x.NeedsLink));
             }
         }
 
@@ -163,7 +187,7 @@ public class SuggestionBuilder
         Func<string, CancellationToken, Task<byte[]?>>? download = null)
     {
         var added = new List<EventSuggestion>();
-        int duplicates = 0, outOfRange = 0;
+        int duplicates = 0, outOfRange = 0, linksAdded = 0;
         var savedImages = new Dictionary<int, string>();
         var downloaded = new Dictionary<string, string>();
         var lastDay = Today.AddDays(maxDaysAhead);
@@ -182,6 +206,18 @@ public class SuggestionBuilder
                     : f with { Recurrence = string.Empty };
             }
 
+            // An end more than a day later is usually a typo on the site (The Cuff listed a Friday night as ending
+            // the next Saturday): leave it off rather than fill a week of the calendar.
+            if (f.End is { } longEnd && longEnd - f.Start > TimeSpan.FromHours(24))
+            {
+                var said = longEnd.ToString("ddd MMM d, h:mm tt", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+                f = f with
+                {
+                    End = null,
+                    Notes = string.Join(' ', new[] { f.Notes, $"The site says it ends {said}, more than a day after it starts, so the end was left off. Set it in the form if that's right." }.Where(n => n.Length > 0)),
+                };
+            }
+
             var date = DateOnly.FromDateTime(f.Start);
             if (date < Today || date > lastDay)
             {
@@ -193,6 +229,7 @@ public class SuggestionBuilder
             if (IsKnown(f, locationName, lastDay))
             {
                 duplicates++;
+                if (await AddLinkAsync(f, locationName, sourceUrl, ct)) linksAdded++;
                 continue;
             }
             fresh.Add(new Candidate(f, locationId, locationName));
@@ -275,7 +312,40 @@ public class SuggestionBuilder
             added.Add(suggestion);
         }
 
-        return new AddResult(added, duplicates, outOfRange, merged);
+        return new AddResult(added, duplicates, outOfRange, merged, linksAdded);
+    }
+
+    // A found event that's already on the calendar: if it's a one-off event with no link yet, give it the event's own
+    // page that was found (not the shared events page). The caller saves.
+    private async Task<bool> AddLinkAsync(FoundEvent f, string locationName, string sourceUrl, CancellationToken ct)
+    {
+        var link = f.Link.Trim();
+        if (f.Recurrence.Length > 0 || link.Length == 0 || link == sourceUrl || link.Length > EventLimits.UrlMax
+            || !EventLimits.IsWebUrl(link)) return false;
+
+        var matches = known.Where(k => k.NeedsLink is not null && k.LooksLike(f.Title, f.Start, locationName, link)).ToList();
+        // The suggestion it was added from has the same link: sure. Otherwise only when one event matches by title/time.
+        var id = matches.FirstOrDefault(k => k.Link == link)?.NeedsLink;
+        if (id is null)
+        {
+            var ids = matches.Select(k => k.NeedsLink).Distinct().ToList();
+            if (ids.Count != 1) return false;
+            id = ids[0];
+            // It was added from a different page (another event on the same day with a similar title): leave it.
+            if (known.Any(k => k.NeedsLink == id && k.Link.Length > 0 && k.Link != link)) return false;
+        }
+
+        if (id is not { } eventId) return false;
+        var e = await db.Events.FindAsync([eventId], ct);
+        if (e is null || e.Link.Length > 0 || e.Recurrence.Length > 0) return false;
+        e.Link = link;
+        e.UpdatedUtc = DateTime.UtcNow;
+        // Each event gets one link, so another found event can't claim it too.
+        for (var i = 0; i < known.Count; i++)
+        {
+            if (known[i].NeedsLink == id) known[i] = known[i] with { NeedsLink = null };
+        }
+        return true;
     }
 
     // Already on the calendar or suggested. A repeating event counts as known when its next few dates all are.

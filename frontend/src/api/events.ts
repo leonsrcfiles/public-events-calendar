@@ -8,6 +8,8 @@ export type CalendarEvent = {
   category: string;
   /** Uploaded image/GIF file name, or '' for none. Use imageSrc() to show it. */
   image: string;
+  /** The event's own web page (tickets, Partiful…), or ''. Shown as "More info" in the event popup. */
+  link: string;
   /** Local Seattle time without offset, e.g. 2026-12-09T10:00:00 */
   start: string;
   end: string | null;

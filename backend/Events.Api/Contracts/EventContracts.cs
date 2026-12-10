@@ -12,6 +12,7 @@ public record EventResponse(
     string Location,
     string Category,
     string Image,
+    string Link,
     DateTime Start,
     DateTime? End,
     string Color,
@@ -19,7 +20,7 @@ public record EventResponse(
     IReadOnlyList<string> ExcludedDates)
 {
     public static EventResponse From(CalendarEvent e) =>
-        new(e.Id, e.Title, e.Description, e.Location, e.Category, e.Image, e.Start, e.End, e.Color,
+        new(e.Id, e.Title, e.Description, e.Location, e.Category, e.Image, e.Link, e.Start, e.End, e.Color,
             e.Recurrence, Series.ParseDates(e.ExcludedDates).Select(Series.FormatDate).ToList());
 }
 
@@ -51,6 +52,10 @@ public class EventRequest : IValidatableObject
     // Name returned by POST /api/images, or empty for no image.
     public string? Image { get; set; }
 
+    // The event's own web page, or empty. Must be http(s) since it's shown as a link.
+    [StringLength(EventLimits.UrlMax)]
+    public string? Link { get; set; }
+
     [Required]
     public DateTime? Start { get; set; }
 
@@ -81,6 +86,11 @@ public class EventRequest : IValidatableObject
         if (!string.IsNullOrEmpty(Image) && !EventImages.IsValidName(Image))
         {
             yield return new ValidationResult("Image isn't a valid uploaded image.", [nameof(Image)]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(Link) && !EventLimits.IsWebUrl(Link.Trim()))
+        {
+            yield return new ValidationResult("The link must start with http:// or https://.", [nameof(Link)]);
         }
 
         if (!string.IsNullOrWhiteSpace(Recurrence))
@@ -124,6 +134,7 @@ public class EventRequest : IValidatableObject
         e.Location = Location?.Trim() ?? string.Empty;
         e.Category = EventLimits.NormalizeCategory(Category);
         e.Image = Image ?? string.Empty;
+        e.Link = Link?.Trim() ?? string.Empty;
         // Store as wall-clock time; drop any offset/kind the client sent.
         e.Start = DateTime.SpecifyKind(Start!.Value, DateTimeKind.Unspecified);
         e.End = End is null ? null : DateTime.SpecifyKind(End.Value, DateTimeKind.Unspecified);

@@ -2,8 +2,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Events.Api.Data;
 
-// Runs at startup, in every environment: adds the repeating-event columns to older SQLite files
-// (EnsureCreated doesn't add columns). When moving to Azure SQL with migrations, a migration replaces this.
+// Runs at startup, in every environment, before anything reads whole Events rows: adds the repeating-event columns
+// and the event link column to older SQLite files (EnsureCreated doesn't add columns).
+// When moving to Azure SQL with migrations, a migration replaces this.
 public static class RecurrenceSetup
 {
     public static void Initialize(EventsDbContext db)
@@ -11,6 +12,7 @@ public static class RecurrenceSetup
         if (!db.Database.IsSqlite()) return;
         AddColumn(db, "Events", "Recurrence");
         AddColumn(db, "Events", "ExcludedDates");
+        AddColumn(db, "Events", "Link");
         AddColumn(db, "EventSuggestions", "Recurrence");
     }
 

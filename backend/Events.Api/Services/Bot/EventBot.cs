@@ -142,13 +142,14 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 // Squarespace events list: read directly, every time (it's free; duplicates are skipped).
                 if (SquarespaceEvents.LooksLikeEventList(html))
                 {
-                    var listed = SquarespaceEvents.Parse(html, baseUri);
+                    var listed = SquarespaceEvents.Parse(html, baseUri, location.Name);
                     var direct = await builder.AddAsync(listed, [], location, location.EventsUrl, SuggestionBuilder.ListedSourceKey, ct,
                         (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                     run.PostsRead++;
                     run.EventsFound += direct.Added.Count;
                     return $"{Plural(listed.Count, "upcoming event")} on the page, {direct.Added.Count} new" +
                            (direct.Duplicates > 0 ? $", {direct.Duplicates} already known" : "") +
+                           LinksNote(direct) +
                            (direct.Merged > 0 ? $", {Plural(direct.Merged, "more date")} folded into repeating events." : ".");
                 }
 
@@ -175,6 +176,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     return $"{Plural(structured.Count, "event")} in the page's event data, {fromData.Added.Count} new" +
                            (fromData.Duplicates > 0 ? $", {fromData.Duplicates} already known" : "") +
                            (fromData.OutOfRange > 0 ? $", {fromData.OutOfRange} past or too far ahead" : "") +
+                           LinksNote(fromData) +
                            (fromData.Merged > 0 ? $", {Plural(fromData.Merged, "more date")} folded into repeating events." : ".");
                 }
 
@@ -208,6 +210,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     var parts = new List<string> { $"{Plural(partiful.Count, "Partiful event")} linked", $"{fromPartiful.Added.Count} new" };
                     if (fromPartiful.Duplicates > 0) parts.Add($"{fromPartiful.Duplicates} already known");
                     if (fromPartiful.OutOfRange > 0) parts.Add($"{fromPartiful.OutOfRange} past or too far ahead");
+                    if (fromPartiful.LinksAdded > 0) parts.Add(LinksNote(fromPartiful)[2..]);
                     if (fromPartiful.Merged > 0) parts.Add($"{Plural(fromPartiful.Merged, "more date")} folded into repeating events");
                     if (unreadable > 0) parts.Add($"{unreadable} couldn't be read or aren't public");
                     if (partiful.Count > PartifulEvents.MaxEvents) parts.Add($"only the first {PartifulEvents.MaxEvents} were read");
@@ -248,7 +251,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 run.EventsFound += result.Added.Count;
 
                 var known = result.Duplicates > 0 ? $" ({result.Duplicates} already known)" : "";
-                return $"page read, {Plural(result.Added.Count, "new event")} found{known}.";
+                return $"page read, {Plural(result.Added.Count, "new event")} found{known}{LinksNote(result)}.";
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -349,4 +352,8 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
     };
 
     private static string Plural(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
+
+    // ", 3 links added to events already on the calendar", or "" when none were.
+    private static string LinksNote(AddResult result) =>
+        result.LinksAdded > 0 ? $", {Plural(result.LinksAdded, "link")} added to events already on the calendar" : "";
 }

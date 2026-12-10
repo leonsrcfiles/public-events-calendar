@@ -10,6 +10,9 @@ Events get there two ways:
    (Seattle time) and whenever you press **Check now**.
    - **Squarespace events lists** (like Kremwerk's) are read straight from the page: exact times, room, flyer
      and description, with **no Claude key and no cost**. Each event links to its own page on the venue's site.
+     The Cuff's page is one too. Squarespace makes every event 1 hour long unless the venue sets an end, so when
+     most events on a page last exactly 1 hour (The Cuff's), those ends are left off. Room labels that only repeat
+     the venue's name ("Cuff Complex") are left out too.
    - **Pages that list regular nights in sentences** (like Pony's: "2nd Fridays starting at 9pm…") are also read
      straight from the page, free. Each night becomes one repeating event from its next date on ("Every Tuesday",
      "1st Thursday", "Last Wednesday"…), with its banner as the flyer. A night with no time stated comes in at 9 PM,
@@ -25,7 +28,8 @@ Events get there two ways:
    Add the caption text too if it has details. Then press **Read with Claude**. If it finds one event, the event form
    opens right away. If it finds several (a monthly lineup flyer, say), they're added to the list.
 
-Both skip events that are already on the calendar or waiting for review (same day, similar title). An event you
+An end more than a day after the start is usually a typo on the venue's site, so it's left off, with a note in
+To review saying what the site said. Both skip events that are already on the calendar or waiting for review (same day, similar title). An event you
 delete from the calendar can be found again. The daily check also skips events you dismissed before. To get those
 back, tick **Include ones I dismissed** next to **Check now** (just for that check; it also re-reads pages that
 Claude read before, so it can cost a little on those).

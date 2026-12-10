@@ -1,4 +1,5 @@
 using Events.Api.Models;
+using Events.Api.Services.Bot;
 
 namespace Events.Api.Contracts;
 
@@ -15,11 +16,12 @@ public record SuggestionResponse(
     string SourceUrl,
     string Confidence,
     string Notes,
-    string Recurrence)
+    string Recurrence,
+    string EventLink)
 {
     public static SuggestionResponse From(EventSuggestion s) =>
         new(s.Id, s.LocationId, s.Location, s.Title, s.Description, s.Category, s.Image, s.Start, s.End,
-            s.SourceUrl, s.Confidence, s.Notes, s.Recurrence);
+            s.SourceUrl, s.Confidence, s.Notes, s.Recurrence, SuggestionBuilder.EventLinkOf(s));
 }
 
 /// <summary>Result of reading a pasted post: the new suggestions, plus how many were skipped and why.</summary>

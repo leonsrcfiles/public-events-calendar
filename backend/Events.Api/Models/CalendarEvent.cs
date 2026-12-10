@@ -11,6 +11,9 @@ public class CalendarEvent
     // File name of an uploaded image or GIF (see Services/EventImages.cs), or empty.
     public string Image { get; set; } = string.Empty;
 
+    // The event's own web page (tickets, Partiful, the venue's page for it), or empty. Shown as "More info".
+    public string Link { get; set; } = string.Empty;
+
     // Local Seattle wall-clock time (no UTC offset), e.g. 2026-12-09T19:00:00
     public DateTime Start { get; set; }
     public DateTime? End { get; set; }

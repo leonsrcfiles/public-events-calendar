@@ -7,7 +7,7 @@ import {
   type EventInputData,
 } from '../api/events';
 import type { Category } from '../api/categories';
-import { sameLocation, type Location } from '../api/locations';
+import { isWebUrl, sameLocation, type Location } from '../api/locations';
 import { categoryBackground, normalizeCategory } from '../categories';
 import {
   describeRule,
@@ -107,6 +107,7 @@ export function EventForm({
   });
   const [description, setDescription] = useState(base?.description ?? '');
   const [image, setImage] = useState(base?.image ?? '');
+  const [link, setLink] = useState(base?.link ?? '');
   // Repeating: the rule (null = doesn't repeat), how it ends, and the dates it skips.
   const [rule, setRule] = useState<RepeatRule | null>(() => {
     const parsed = parseRule(base?.recurrence);
@@ -241,6 +242,11 @@ export function EventForm({
       return;
     }
 
+    if (link.trim() && !isWebUrl(link)) {
+      setError('The link must start with http:// or https://.');
+      return;
+    }
+
     const repeat = allowRepeat ? finalRule() : null;
     if (repeat) {
       if (repeat.freq === 'WEEKLY' && repeat.weekdays.length === 0) {
@@ -277,6 +283,7 @@ export function EventForm({
         end: toApiValue(end),
         category,
         image,
+        link: link.trim(),
         color,
         location: location.trim(),
         description: description.trim(),
@@ -509,6 +516,18 @@ export function EventForm({
           )}
         </select>
         <span className="field-hint">Missing a place? Add it under Locations.</span>
+      </label>
+
+      <label>
+        Link to the event (optional)
+        <input
+          type="url"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          placeholder="https://…"
+          maxLength={500}
+        />
+        <span className="field-hint">Tickets, Partiful or the venue's page for it. Shown as "More info" in the popup.</span>
       </label>
 
       <label>
