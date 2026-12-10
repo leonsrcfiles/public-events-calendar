@@ -3,6 +3,7 @@ using Events.Api.Auth;
 using Events.Api.Controllers;
 using Events.Api.Data;
 using Events.Api.Services;
+using Events.Api.Services.Bot;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,18 @@ builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
 // ---------- Event images (uploaded by admins, stored on disk) ----------
 builder.Services.AddSingleton<EventImages>();
+
+// ---------- Event bot: reads locations' events pages (and pasted posts) with Claude, saves events for review ----------
+builder.Services.Configure<EventBotOptions>(builder.Configuration.GetSection(EventBotOptions.Section));
+builder.Services.AddHttpClient<WebPageReader>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(30);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; LeonsQueerCalendarBot/1.0)");
+});
+builder.Services.AddHttpClient<ClaudeEventReader>(c => c.Timeout = TimeSpan.FromMinutes(3));
+builder.Services.AddHttpClient(EventBot.ImageClient, c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<EventBot>();
+builder.Services.AddHostedService<EventBotScheduler>();
 
 // ---------- Authentication: Microsoft Entra ID access tokens ----------
 var azureAd = builder.Configuration.GetSection("AzureAd");
@@ -110,6 +123,8 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
     var created = db.Database.EnsureCreated();
     CategorySetup.Initialize(db, created);
+    LocationSetup.Initialize(db, created);
+    BotSetup.Initialize(db);
     if (app.Environment.IsDevelopment())
     {
         SeedData.Initialize(db);

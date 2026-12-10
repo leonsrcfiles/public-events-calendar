@@ -1,0 +1,338 @@
+import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { CalendarEvent } from '../api/events';
+import { isWebUrl, locationsApi, normalizeLocation, sameLocation, type Location } from '../api/locations';
+
+type Props = {
+  locations: Location[];
+  events: CalendarEvent[];
+  getAccessToken: () => Promise<string>;
+  /** Reload locations and events after a change. */
+  onChanged: () => Promise<void>;
+  onClose: () => void;
+};
+
+type Draft = { name: string; address: string; url: string; eventsUrl: string };
+
+const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
+const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '' };
+
+export function LocationManager({ locations, events, getAccessToken, onChanged, onClose }: Props) {
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [newLocation, setNewLocation] = useState<Draft>(EMPTY);
+  const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  const countFor = (name: string) => events.filter((e) => sameLocation(e.location, name)).length;
+
+  // Locations typed on events that aren't in the list, with how many events use each.
+  const strays = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of events) {
+      const name = normalizeLocation(e.location);
+      if (!name || locations.some((l) => sameLocation(l.name, name))) continue;
+      const key = [...map.keys()].find((k) => sameLocation(k, name)) ?? name;
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [events, locations]);
+
+  async function run(action: (token: string) => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action(await getAccessToken());
+      await onChanged();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const draftFor = (l: Location): Draft =>
+    drafts[l.id] ?? { name: l.name, address: l.address, url: l.url, eventsUrl: l.eventsUrl };
+  const isDirty = (l: Location) => {
+    const d = draftFor(l);
+    return (
+      normalizeLocation(d.name) !== l.name ||
+      d.address.trim() !== l.address ||
+      d.url.trim() !== l.url ||
+      d.eventsUrl.trim() !== l.eventsUrl
+    );
+  };
+  const setDraft = (l: Location, patch: Partial<Draft>) =>
+    setDrafts((current) => ({ ...current, [l.id]: { ...draftFor(l), ...patch } }));
+  const clearDraft = (id: number) =>
+    setDrafts((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+
+  /** Checks a draft before sending it; returns an error message or null. */
+  function problemWith(d: Draft) {
+    if (!normalizeLocation(d.name)) return 'A location needs a name.';
+    if (d.url.trim() && !isWebUrl(d.url)) return 'Links must start with http:// or https://.';
+    if (d.eventsUrl.trim() && !isWebUrl(d.eventsUrl)) return 'Events pages must start with http:// or https://.';
+    if (/instagram\.com/i.test(d.eventsUrl)) {
+      return 'Instagram can’t be read automatically. Use a website or ticket page, or paste posts in To review.';
+    }
+    return null;
+  }
+
+  async function save(l: Location) {
+    const draft = draftFor(l);
+    const problem = problemWith(draft);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+
+    const name = normalizeLocation(draft.name);
+    const existing = locations.find((other) => other.id !== l.id && sameLocation(other.name, name));
+    if (existing) {
+      const ok = window.confirm(
+        `${existing.name} already exists. Merge ${l.name} into ${existing.name}? Its ${plural(countFor(l.name))} will move to ${existing.name}.`,
+      );
+      if (ok && (await run((t) => locationsApi.merge(l.name, existing.id, t)))) clearDraft(l.id);
+      return;
+    }
+
+    const input = { name, address: draft.address.trim(), url: draft.url.trim(), eventsUrl: draft.eventsUrl.trim() };
+    if (await run((t) => locationsApi.update(l.id, input, t))) clearDraft(l.id);
+  }
+
+  async function remove(l: Location) {
+    const used = countFor(l.name);
+    const note = used ? ` Its ${plural(used)} will keep "${l.name}" as plain text.` : '';
+    if (!window.confirm(`Delete ${l.name}?${note}`)) return;
+    if (await run((t) => locationsApi.remove(l.id, t))) clearDraft(l.id);
+  }
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const problem = problemWith(newLocation);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    const input = {
+      name: normalizeLocation(newLocation.name),
+      address: newLocation.address.trim(),
+      url: newLocation.url.trim(),
+      eventsUrl: newLocation.eventsUrl.trim(),
+    };
+    if (await run((t) => locationsApi.create(input, t))) setNewLocation(EMPTY);
+  }
+
+  async function mergeStray(name: string) {
+    const into = locations.find((l) => String(l.id) === mergeTargets[name]);
+    if (!into) {
+      setError(`Pick a location to move ${name} into.`);
+      return;
+    }
+    await run((t) => locationsApi.merge(name, into.id, t));
+  }
+
+  return (
+    <div className="category-manager location-manager event-form">
+      <h2>Locations</h2>
+      <p className="manager-hint">
+        Events pick their location from this list. The link is shown to visitors (Instagram, website…). The events
+        page is a web page listing upcoming events, which the event bot checks every day. Renaming a location
+        renames it on its events too.
+      </p>
+
+      <div className="location-row location-head" aria-hidden="true">
+        <span>Name</span>
+        <span>Address (optional)</span>
+        <span>Link (optional)</span>
+        <span>Events page (bot)</span>
+        <span className="row-count">Events</span>
+        <span />
+      </div>
+
+      <ol className="category-list">
+        {locations.map((l) => {
+          const draft = draftFor(l);
+          const dirty = isDirty(l);
+          const onEnter = (e: ReactKeyboardEvent) => e.key === 'Enter' && dirty && void save(l);
+          return (
+            <li key={l.id} className="location-row">
+              <input
+                value={draft.name}
+                onChange={(e) => setDraft(l, { name: e.target.value })}
+                onKeyDown={onEnter}
+                maxLength={100}
+                aria-label="Location name"
+              />
+              <input
+                value={draft.address}
+                onChange={(e) => setDraft(l, { address: e.target.value })}
+                onKeyDown={onEnter}
+                maxLength={300}
+                placeholder="Address"
+                aria-label={`${l.name} address`}
+              />
+              <span className="location-link">
+                <input
+                  value={draft.url}
+                  onChange={(e) => setDraft(l, { url: e.target.value })}
+                  onKeyDown={onEnter}
+                  maxLength={500}
+                  placeholder="https://…"
+                  aria-label={`${l.name} link`}
+                />
+                {l.url && isWebUrl(l.url) && (
+                  <a href={l.url} target="_blank" rel="noopener noreferrer" title="Open link" aria-label={`Open ${l.name} link`}>
+                    ↗
+                  </a>
+                )}
+              </span>
+              <span className="location-link">
+                <input
+                  value={draft.eventsUrl}
+                  onChange={(e) => setDraft(l, { eventsUrl: e.target.value })}
+                  onKeyDown={onEnter}
+                  maxLength={500}
+                  placeholder="https://…/events"
+                  aria-label={`${l.name} events page`}
+                />
+                {l.eventsUrl && isWebUrl(l.eventsUrl) && (
+                  <a
+                    href={l.eventsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open events page"
+                    aria-label={`Open ${l.name} events page`}
+                  >
+                    ↗
+                  </a>
+                )}
+              </span>
+              <span className="row-count">{countFor(l.name)}</span>
+              <span className="location-actions">
+                {dirty ? (
+                  <>
+                    <button type="button" className="row-button" onClick={() => void save(l)} disabled={busy}>
+                      Save
+                    </button>
+                    <button type="button" className="row-button quiet" onClick={() => clearDraft(l.id)} disabled={busy}>
+                      Undo
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="row-button danger" onClick={() => void remove(l)} disabled={busy}>
+                    Delete
+                  </button>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <form className="location-row add-row" onSubmit={add}>
+        <input
+          value={newLocation.name}
+          onChange={(e) => setNewLocation((d) => ({ ...d, name: e.target.value }))}
+          placeholder="New location"
+          maxLength={100}
+          aria-label="New location name"
+        />
+        <input
+          value={newLocation.address}
+          onChange={(e) => setNewLocation((d) => ({ ...d, address: e.target.value }))}
+          placeholder="Address"
+          maxLength={300}
+          aria-label="New location address"
+        />
+        <span className="location-link">
+          <input
+            value={newLocation.url}
+            onChange={(e) => setNewLocation((d) => ({ ...d, url: e.target.value }))}
+            placeholder="https://…"
+            maxLength={500}
+            aria-label="New location link"
+          />
+        </span>
+        <span className="location-link">
+          <input
+            value={newLocation.eventsUrl}
+            onChange={(e) => setNewLocation((d) => ({ ...d, eventsUrl: e.target.value }))}
+            placeholder="https://…/events"
+            maxLength={500}
+            aria-label="New location events page"
+          />
+        </span>
+        <span className="row-count" />
+        <span className="location-actions">
+          <button type="submit" className="row-button" disabled={busy || !normalizeLocation(newLocation.name)}>
+            Add
+          </button>
+        </span>
+      </form>
+
+      {strays.length > 0 && (
+        <div className="stray-section">
+          <h3>Not in the list</h3>
+          <p className="manager-hint">
+            Some events have these locations typed in. Add them to the list, or move their events to a listed location.
+          </p>
+          {strays.map(([name, count]) => (
+            <div key={name} className="category-row">
+              <span className="row-name stray-name">
+                {name} <span className="row-count">{plural(count)}</span>
+              </span>
+              <button
+                type="button"
+                className="row-button"
+                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '' }, t))}
+                disabled={busy}
+              >
+                Add to list
+              </button>
+              <select
+                value={mergeTargets[name] ?? ''}
+                onChange={(e) => setMergeTargets((m) => ({ ...m, [name]: e.target.value }))}
+                aria-label={`Move ${name} events to`}
+              >
+                <option value="">Move to…</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="row-button"
+                onClick={() => void mergeStray(name)}
+                disabled={busy || !mergeTargets[name]}
+              >
+                Move
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {error && <p className="form-error">{error}</p>}
+
+      <div className="form-actions">
+        <button type="button" className="primary-button" onClick={onClose} disabled={busy}>
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}

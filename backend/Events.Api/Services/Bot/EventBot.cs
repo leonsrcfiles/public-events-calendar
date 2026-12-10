@@ -1,0 +1,254 @@
+using System.Text;
+using Events.Api.Data;
+using Events.Api.Models;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Events.Api.Services.Bot;
+
+// Checks each location's events page and saves the events it finds as suggestions for an admin to review.
+// Squarespace events lists (like Kremwerk's) are read straight from the HTML; other pages are read by Claude,
+// only when they've changed. One run at a time; runs happen in the background.
+// (Instagram isn't read automatically: most venue accounts are age-restricted. Admins paste posts instead.)
+public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<EventBot> logger)
+{
+    public const string ImageClient = "event-bot-images";
+    public const int MaxImageBytes = 5 * 1024 * 1024; // Claude API limit per image
+
+    private readonly SemaphoreSlim gate = new(1, 1);
+
+    public bool IsRunning => gate.CurrentCount == 0;
+
+    /// <summary>Starts a run in the background (all locations, or one). Returns null if a run is already going.</summary>
+    public async Task<BotRun?> StartAsync(int? locationId, string trigger)
+    {
+        if (!await gate.WaitAsync(0)) return null;
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
+            var scopeName = locationId is null
+                ? "All locations"
+                : await db.Locations.Where(l => l.Id == locationId).Select(l => l.Name).FirstOrDefaultAsync() ?? "Unknown location";
+
+            var run = new BotRun { Trigger = trigger, Scope = scopeName, StartedUtc = DateTime.UtcNow };
+            db.BotRuns.Add(run);
+            await db.SaveChangesAsync();
+
+            _ = Task.Run(() => RunThenReleaseAsync(run.Id, locationId));
+            return run;
+        }
+        catch
+        {
+            gate.Release();
+            throw;
+        }
+    }
+
+    private async Task RunThenReleaseAsync(int runId, int? locationId)
+    {
+        try
+        {
+            await RunAsync(runId, locationId, lifetime.ApplicationStopping);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Event bot run {RunId} failed", runId);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task RunAsync(int runId, int? locationId, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var sp = scope.ServiceProvider;
+        var db = sp.GetRequiredService<EventsDbContext>();
+        var images = sp.GetRequiredService<EventImages>();
+        var claude = sp.GetRequiredService<ClaudeEventReader>();
+        var web = sp.GetRequiredService<WebPageReader>();
+        var imageHttp = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ImageClient);
+        var options = sp.GetRequiredService<IOptionsMonitor<EventBotOptions>>().CurrentValue;
+        var run = await db.BotRuns.FirstAsync(r => r.Id == runId, ct);
+        var log = new StringBuilder();
+
+        void Note(string line)
+        {
+            log.AppendLine(line);
+            run.Log = log.ToString();
+            logger.LogInformation("Event bot: {Line}", line);
+        }
+
+        try
+        {
+            await ExpirePastSuggestionsAsync(db, images, Seattle.Today, ct);
+
+            var builder = await SuggestionBuilder.CreateAsync(db, images, options.MaxDaysAhead, includeDismissed: true, ct);
+            var locations = builder.Locations
+                .Where(l => l.EventsUrl != "" && (locationId == null || l.Id == locationId))
+                .ToList();
+            if (locations.Count == 0)
+            {
+                Note(locationId is null
+                    ? "No location has an events page yet. Add one under Locations."
+                    : "This location has no events page. Add one under Locations.");
+            }
+
+            foreach (var location in locations)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    Note($"{location.Name}: {await CheckLocationAsync(location)}");
+                }
+                catch (ClaudeException ex) when (ex.StopRun)
+                {
+                    Note($"{location.Name}: {ex.Message} Stopped checking.");
+                    run.Errors++;
+                    break;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    Note($"{location.Name}: {Describe(ex)}");
+                    run.Errors++;
+                }
+                await db.SaveChangesAsync(ct);
+            }
+
+            async Task<string> CheckLocationAsync(Location location)
+            {
+                if (IsInstagram(location.EventsUrl))
+                {
+                    throw new BotSourceException("Instagram pages can't be read automatically. Use a website or ticket page, or paste its posts in To review.");
+                }
+
+                var (html, baseUri) = await web.FetchAsync(location.EventsUrl, ct);
+
+                // Squarespace events list: read directly, every time (it's free; duplicates are skipped).
+                if (SquarespaceEvents.LooksLikeEventList(html))
+                {
+                    var listed = SquarespaceEvents.Parse(html, baseUri, builder.Categories);
+                    var direct = await builder.AddAsync(listed, [], location, location.EventsUrl, SuggestionBuilder.ListedSourceKey, ct,
+                        (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                    run.PostsRead++;
+                    run.EventsFound += direct.Added.Count;
+                    return $"{Plural(listed.Count, "upcoming event")} on the page, {direct.Added.Count} new" +
+                           (direct.Duplicates > 0 ? $", {direct.Duplicates} already known." : ".");
+                }
+
+                if (!claude.IsConfigured)
+                {
+                    throw new BotSourceException("This page needs Claude to read it, and Claude isn't set up yet (see docs/EVENT_BOT_SETUP.md).");
+                }
+
+                var page = WebPageReader.ToPost(location.EventsUrl, html, baseUri);
+                if (await db.ProcessedPosts.AnyAsync(p => p.Key == page.Key, ct)) return "no changes since the last check.";
+
+                var pageImages = await DownloadImagesAsync(imageHttp, page.ImageUrls, Math.Clamp(options.MaxImagesPerPage, 0, 10), ct);
+                var found = await claude.ReadAsync(new PostToRead(
+                    location, page.Url, Pasted: false, page.Text, pageImages, builder.Categories,
+                    builder.Locations.Select(l => l.Name).ToList(), builder.Today), ct);
+                var result = await builder.AddAsync(found, pageImages, location, page.Url, page.Key, ct);
+
+                db.ProcessedPosts.Add(new ProcessedPost
+                {
+                    Key = page.Key,
+                    LocationId = location.Id,
+                    EventsFound = result.Added.Count,
+                    ProcessedUtc = DateTime.UtcNow,
+                });
+                run.PostsRead++;
+                run.EventsFound += result.Added.Count;
+
+                var known = result.Duplicates > 0 ? $" ({result.Duplicates} already known)" : "";
+                return $"page read, {Plural(result.Added.Count, "new event")} found{known}.";
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Note("Stopped: the app is shutting down.");
+        }
+        finally
+        {
+            run.FinishedUtc = DateTime.UtcNow;
+            if (run.Log.Length > 8000) run.Log = run.Log[..8000];
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+    }
+
+    private static bool IsInstagram(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && (uri.Host.Equals("instagram.com", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.EndsWith(".instagram.com", StringComparison.OrdinalIgnoreCase));
+
+    private static async Task<byte[]?> DownloadOneAsync(HttpClient http, string url, long maxBytes, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > maxBytes) return null;
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+            return bytes.Length <= maxBytes ? bytes : null;
+        }
+        catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested)
+        {
+            return null; // the event is still suggested, just without a flyer
+        }
+    }
+
+    private static async Task<List<PostImage>> DownloadImagesAsync(HttpClient http, IReadOnlyList<string> urls, int max, CancellationToken ct)
+    {
+        var result = new List<PostImage>();
+        foreach (var url in urls)
+        {
+            if (result.Count >= max) break;
+            try
+            {
+                using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxImageBytes) continue;
+                var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+                if (bytes.Length > MaxImageBytes) continue;
+                var mediaType = EventImages.MediaTypeOf(bytes);
+                if (mediaType is not null) result.Add(new PostImage(bytes, mediaType));
+            }
+            catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested)
+            {
+                // A missing image just means Claude reads the page without it.
+            }
+        }
+        return result;
+    }
+
+    // Pending suggestions whose date has passed are of no use: mark them expired and free their images.
+    private async Task ExpirePastSuggestionsAsync(EventsDbContext db, EventImages images, DateOnly today, CancellationToken ct)
+    {
+        var cutoff = today.ToDateTime(TimeOnly.MinValue);
+        var past = await db.EventSuggestions
+            .Where(s => s.Status == SuggestionStatus.Pending && (s.End ?? s.Start) < cutoff)
+            .ToListAsync(ct);
+        if (past.Count == 0) return;
+
+        foreach (var s in past)
+        {
+            s.Status = SuggestionStatus.Expired;
+            s.ReviewedUtc = DateTime.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+        foreach (var image in past.Select(s => s.Image).Distinct())
+        {
+            await ImageCleanup.DeleteIfUnusedAsync(db, images, image, logger, ct);
+        }
+    }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        BotSourceException or ClaudeException => ex.Message,
+        HttpRequestException => $"Couldn't open the events page ({ex.Message}).",
+        TaskCanceledException => "The events page took too long to answer.",
+        _ => $"Something went wrong ({ex.GetType().Name}: {ex.Message}).",
+    };
+
+    private static string Plural(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
+}

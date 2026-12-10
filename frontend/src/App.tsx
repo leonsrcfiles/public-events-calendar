@@ -9,11 +9,15 @@ import '@fullcalendar/react/themes/classic/theme.css';
 import '@fullcalendar/react/themes/classic/palette.css';
 import { eventsApi, imageSrc, type CalendarEvent, type EventInputData } from './api/events';
 import { useAdmin } from './auth/adminContext';
+import { botApi, suggestionsApi, type Suggestion } from './api/bot';
 import { categoriesApi, type Category } from './api/categories';
+import { isWebUrl, locationsApi, sameLocation, type Location } from './api/locations';
 import { categoryBackground, normalizeCategory, readableTextColor, type CategoryColors } from './categories';
 import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm } from './components/EventForm';
+import { LocationManager } from './components/LocationManager';
+import { ReviewQueue } from './components/ReviewQueue';
 import { Hero } from './components/Hero';
 import './App.css';
 
@@ -29,7 +33,8 @@ function shapeOf(img: HTMLImageElement): ImageShape {
   return 'square';
 }
 
-type FormState = { event: CalendarEvent | null; initialDate?: string } | null;
+// suggestion: the form is adding an event the bot found.
+type FormState = { event: CalendarEvent | null; initialDate?: string; suggestion?: Suggestion } | null;
 
 type Page = 'calendar' | 'contact';
 const CONTACT_HASH = '#/contact';
@@ -40,10 +45,18 @@ function App() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [managingCategories, setManagingCategories] = useState(false);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [managingLocations, setManagingLocations] = useState(false);
+  // Events the bot found: the review panel, and how many are waiting (for the top bar).
+  const [reviewing, setReviewing] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState(ALL);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  // Current calendar view, so the list and week views can be sized to match the month grid.
+  const [viewType, setViewType] = useState('dayGridMonth');
+  const isListView = viewType.startsWith('list');
   // Shape of the popup image, remembered per image name (so a new event starts fresh).
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [imageShape, setImageShape] = useState<{ image: string; shape: ImageShape } | null>(null);
@@ -85,6 +98,13 @@ function App() {
         if (!cancelled) setCategories(data);
       })
       .catch(() => {});
+    // Locations add links and fill the event form's list; events still show their location without them.
+    locationsApi
+      .list()
+      .then((data) => {
+        if (!cancelled) setLocations(data);
+      })
+      .catch(() => {});
     eventsApi
       .list()
       .then((data) => {
@@ -100,6 +120,22 @@ function App() {
       cancelled = true;
     };
   }, []);
+
+  // Admins see how many events the bot found are waiting for review.
+  const { isAdmin, getAccessToken } = admin;
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    getAccessToken()
+      .then((token) => botApi.status(token))
+      .then((status) => {
+        if (!cancelled) setPendingCount(status.pending);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, getAccessToken]);
 
   // The filter bar shows exactly the managed categories, in the order set in the admin portal.
   const categoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
@@ -133,6 +169,17 @@ function App() {
     setEvents(nextEvents);
   }
 
+  // After an admin edits locations, events may have been renamed/moved too, so reload both.
+  async function reloadLocationsAndEvents() {
+    const [nextLocations, nextEvents] = await Promise.all([locationsApi.list(), eventsApi.list()]);
+    setLocations(nextLocations);
+    setEvents(nextEvents);
+  }
+
+  // The listed location for an event (for its link), if there is one.
+  const locationOf = (event: CalendarEvent) =>
+    event.location ? locations.find((l) => sameLocation(l.name, event.location)) : undefined;
+
   const upcomingEvents = [...filteredEvents]
     .filter((event) => new Date(event.end ?? event.start) >= new Date())
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
@@ -147,8 +194,31 @@ function App() {
     if (admin.isAdmin) setForm({ event: null, initialDate: info.dateStr.slice(0, 10) });
   }
 
+  // The event form, filled in from an event the bot found.
+  function draftFrom(s: Suggestion): EventInputData {
+    const category = categoryByName.get(normalizeCategory(s.category));
+    return {
+      title: s.title,
+      description: s.description,
+      location: s.location,
+      category: category?.name ?? '',
+      image: s.image,
+      start: s.start,
+      end: s.end,
+      color: category?.color ?? '#ffffff',
+    };
+  }
+
   async function handleSave(data: EventInputData) {
     const token = await admin.getAccessToken();
+    const suggestion = form?.suggestion;
+    if (suggestion) {
+      const added = await suggestionsApi.approve(suggestion.id, data, token);
+      setEvents((current) => [...current, added]);
+      setForm(null);
+      setReviewing(true); // back to the list for the next one
+      return;
+    }
     const editing = form?.event;
     const saved = editing
       ? await eventsApi.update(editing.id, data, token)
@@ -222,6 +292,12 @@ function App() {
               <button className="link-button" onClick={() => setManagingCategories(true)}>
                 Categories
               </button>
+              <button className="link-button" onClick={() => setManagingLocations(true)}>
+                Locations
+              </button>
+              <button className="link-button" onClick={() => setReviewing(true)}>
+                To review{pendingCount > 0 && <span className="review-count">{pendingCount}</span>}
+              </button>
               <button className="small-button" onClick={() => setForm({ event: null })}>
                 + Add event
               </button>
@@ -276,29 +352,30 @@ function App() {
                     return (
                       <button
                         key={category}
-                        className={`category-button ${active ? 'active' : ''}`}
+                        className={`category-button ${cat ? 'is-colored' : ''} ${active ? 'active' : ''}`}
                         aria-pressed={active}
+                        // Each category is filled with its color, like the tag in the event popup.
+                        // Longhands, not the `background` shorthand, so the CSS background-origin fix still applies.
                         style={
-                          active && cat
-                            ? { background: categoryBackground(cat), color: readableTextColor(cat), borderColor: cat.color }
+                          cat
+                            ? {
+                                backgroundColor: cat.color,
+                                backgroundImage: cat.gradientColor ? categoryBackground(cat) : 'none',
+                                color: readableTextColor(cat),
+                              }
                             : undefined
                         }
                         onClick={() => setSelectedCategory(category)}
                       >
-                        {cat && (
-                          <span
-                            className="category-swatch"
-                            aria-hidden="true"
-                            style={{ background: categoryBackground(cat) }}
-                          />
-                        )}
-                        <span>{category}</span>
+                        {category}
                       </button>
                     );
                   })}
                 </nav>
 
-                <div className="calendar-main">
+                <div
+                  className={`calendar-main ${isListView ? 'is-list' : ''} ${viewType === 'dayGridWeek' ? 'is-week' : ''}`}
+                >
                   {loadError && <p className="empty-state">{loadError}</p>}
 
                   <FullCalendar
@@ -307,8 +384,14 @@ function App() {
                     headerToolbar={{
                       left: 'prev,next today',
                       center: 'title',
-                      right: 'dayGridMonth,listMonth',
+                      right: 'listMonth,dayGridMonth,dayGridWeek',
                     }}
+                    views={{
+                      // Week view shows every event (no "+more" link).
+                      dayGridWeek: { dayMaxEvents: false },
+                    }}
+                    // Week view runs Monday to Sunday; the month grid keeps Sunday first.
+                    firstDay={viewType === 'dayGridWeek' ? 1 : 0}
                     events={filteredEvents.map((e) => {
                       const colors = eventColors(e);
                       const category = categoryByName.get(normalizeCategory(e.category));
@@ -320,17 +403,35 @@ function App() {
                         color: colors.color,
                         contrastColor: readableTextColor(colors),
                         extendedProps: {
+                          location: e.location,
                           fillClass: category?.gradientColor ? `cat-fill-${category.id}` : '',
                         },
                       };
                     })}
                     eventDisplay="block"
+                    // A night out ending before 6am the next day shows on its first day only;
+                    // ending at 6am or later, it spans both days.
+                    nextDayThreshold="06:00:00"
+                    // List view: time, title, then the location in its own column.
+                    eventContent={
+                      isListView
+                        ? (arg) => (
+                            <span className="list-event">
+                              <span className="list-event-time">{arg.timeText}</span>
+                              <span className="list-event-title">{arg.event.title}</span>
+                              <span className="list-event-location">{arg.event.extendedProps.location}</span>
+                            </span>
+                          )
+                        : undefined
+                    }
                     blockEventClass={(info) => `cal-event ${info.event.extendedProps.fillClass ?? ''}`}
                     eventClick={handleEventClick}
                     dateClick={handleDateClick}
                     toolbarTitleClass="cal-title"
                     dayHeaderClass="cal-dayhead"
-                    height="auto"
+                    dayCellClass="cal-day"
+                    height={isListView ? '100%' : 'auto'}
+                    datesSet={(info) => setViewType(info.view.type)}
                     dayMaxEvents={3}
                     weekends={true}
                     fixedWeekCount={false}
@@ -452,7 +553,18 @@ function App() {
               {selectedEvent.location && (
                 <div className="event-detail">
                   <strong>Location</strong>
-                  <span>{selectedEvent.location}</span>
+                  <span>
+                    {(() => {
+                      const url = locationOf(selectedEvent)?.url;
+                      return url && isWebUrl(url) ? (
+                        <a className="location-link-out" href={url} target="_blank" rel="noopener noreferrer">
+                          {selectedEvent.location} ↗
+                        </a>
+                      ) : (
+                        selectedEvent.location
+                      );
+                    })()}
+                  </span>
                 </div>
               )}
 
@@ -499,17 +611,55 @@ function App() {
         </div>
       )}
 
+      {managingLocations && admin.isAdmin && (
+        <div className="modal-backdrop">
+          <div className="event-modal wide">
+            <LocationManager
+              locations={locations}
+              events={events}
+              getAccessToken={admin.getAccessToken}
+              onChanged={reloadLocationsAndEvents}
+              onClose={() => setManagingLocations(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      {reviewing && admin.isAdmin && !form && (
+        <div className="modal-backdrop">
+          <div className="event-modal wide">
+            <ReviewQueue
+              categories={categories}
+              locations={locations}
+              getAccessToken={admin.getAccessToken}
+              onReview={(suggestion) => {
+                setReviewing(false);
+                setForm({ event: null, suggestion });
+              }}
+              onPendingChange={setPendingCount}
+              onClose={() => setReviewing(false)}
+            />
+          </div>
+        </div>
+      )}
+
       {form && (
         <div className="modal-backdrop">
           <div className="event-modal wide">
             <EventForm
-              key={form.event?.id ?? 'new'}
+              key={form.suggestion?.id ?? form.event?.id ?? 'new'}
               event={form.event}
+              draft={form.suggestion ? draftFrom(form.suggestion) : undefined}
+              heading={form.suggestion ? 'Add found event' : undefined}
               initialDate={form.initialDate}
               categories={categories}
+              locations={locations}
               getAccessToken={admin.getAccessToken}
               onSave={handleSave}
-              onCancel={() => setForm(null)}
+              onCancel={() => {
+                if (form.suggestion) setReviewing(true);
+                setForm(null);
+              }}
             />
           </div>
         </div>

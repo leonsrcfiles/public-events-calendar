@@ -7,15 +7,22 @@ import {
   type EventInputData,
 } from '../api/events';
 import type { Category } from '../api/categories';
+import { sameLocation, type Location } from '../api/locations';
 import { categoryBackground, normalizeCategory } from '../categories';
 
 type Props = {
   /** Existing event to edit, or null to create a new one. */
   event: CalendarEvent | null;
+  /** Values to start a new event with (e.g. an event the bot found). */
+  draft?: EventInputData;
+  /** Heading instead of "Add event" / "Edit event". */
+  heading?: string;
   /** Pre-filled start date (YYYY-MM-DD) when creating from a calendar click. */
   initialDate?: string;
   /** The managed category list, in display order. */
   categories: Category[];
+  /** The managed location list, sorted by name. */
+  locations: Location[];
   /** Gets an admin access token (for image uploads). */
   getAccessToken: () => Promise<string>;
   onSave: (data: EventInputData) => Promise<void>;
@@ -26,17 +33,22 @@ type Props = {
 const toInputValue = (value: string | null | undefined) => (value ? value.slice(0, 16) : '');
 const toApiValue = (value: string) => (value ? `${value}:00` : null);
 
-export function EventForm({ event, initialDate, categories, getAccessToken, onSave, onCancel }: Props) {
-  const [title, setTitle] = useState(event?.title ?? '');
+export function EventForm({ event, draft, heading, initialDate, categories, locations, getAccessToken, onSave, onCancel }: Props) {
+  const base = event ?? draft;
+  const [title, setTitle] = useState(base?.title ?? '');
   const [start, setStart] = useState(
-    toInputValue(event?.start) || (initialDate ? `${initialDate}T18:00` : ''),
+    toInputValue(base?.start) || (initialDate ? `${initialDate}T18:00` : ''),
   );
-  const [end, setEnd] = useState(toInputValue(event?.end));
-  const [category, setCategory] = useState(normalizeCategory(event?.category ?? ''));
-  const [color, setColor] = useState(event?.color ?? '#ffffff');
-  const [location, setLocation] = useState(event?.location ?? '');
-  const [description, setDescription] = useState(event?.description ?? '');
-  const [image, setImage] = useState(event?.image ?? '');
+  const [end, setEnd] = useState(toInputValue(base?.end));
+  const [category, setCategory] = useState(normalizeCategory(base?.category ?? ''));
+  const [color, setColor] = useState(base?.color ?? '#ffffff');
+  // Use the listed spelling when an older event's location matches a listed one.
+  const [location, setLocation] = useState(() => {
+    const current = base?.location?.trim() ?? '';
+    return locations.find((l) => sameLocation(l.name, current))?.name ?? current;
+  });
+  const [description, setDescription] = useState(base?.description ?? '');
+  const [image, setImage] = useState(base?.image ?? '');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +123,7 @@ export function EventForm({ event, initialDate, categories, getAccessToken, onSa
 
   return (
     <form className="event-form" onSubmit={handleSubmit} onPaste={handlePaste}>
-      <h2>{event ? 'Edit event' : 'Add event'}</h2>
+      <h2>{heading ?? (event ? 'Edit event' : 'Add event')}</h2>
 
       <label>
         Title
@@ -169,7 +181,19 @@ export function EventForm({ event, initialDate, categories, getAccessToken, onSa
 
       <label>
         Location
-        <input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={300} />
+        <select value={location} onChange={(e) => setLocation(e.target.value)}>
+          <option value="">No location</option>
+          {locations.map((l) => (
+            <option key={l.id} value={l.name}>
+              {l.name}
+            </option>
+          ))}
+          {/* An older event can have a typed-in location that isn't listed: keep it selectable. */}
+          {location && !locations.some((l) => l.name === location) && (
+            <option value={location}>{location} (not in list)</option>
+          )}
+        </select>
+        <span className="field-hint">Missing a place? Add it under Locations.</span>
       </label>
 
       <label>

@@ -1,0 +1,20 @@
+namespace Events.Api.Models;
+
+// A place (or event series) admins manage in the admin portal. Events refer to a location by its name.
+public class Location
+{
+    public int Id { get; set; }
+
+    // As the admin wrote it, e.g. "KREMWERK". Unique, ignoring upper/lower case.
+    public required string Name { get; set; }
+
+    // Optional street address.
+    public string Address { get; set; } = string.Empty;
+
+    // Where its events are posted (Instagram, website...), or empty.
+    public string Url { get; set; } = string.Empty;
+
+    // A web page listing its upcoming events (its website's calendar, a ticket page...), or empty.
+    // The event bot reads this page. Instagram can't be read automatically: use "Paste a post" instead.
+    public string EventsUrl { get; set; } = string.Empty;
+}

@@ -66,6 +66,22 @@ public partial class EventImages
         return name;
     }
 
+    /// <summary>Saves image bytes (e.g. a flyer the event bot downloaded) and returns the new name, or null if they aren't a supported image.</summary>
+    public async Task<string?> SaveAsync(byte[] bytes, CancellationToken ct)
+    {
+        if (bytes.Length < 12 || bytes.Length > MaxBytes) return null;
+        var extension = Sniff(bytes);
+        if (extension is null) return null;
+
+        var name = $"{Guid.NewGuid():N}.{extension}";
+        await File.WriteAllBytesAsync(PathFor(name), bytes, ct);
+        return name;
+    }
+
+    /// <summary>The image's content type from its first bytes (image/jpeg, image/png, image/gif, image/webp), or null.</summary>
+    public static string? MediaTypeOf(byte[] bytes) =>
+        bytes.Length >= 12 && Sniff(bytes) is { } extension ? ContentTypes[extension] : null;
+
     public void Delete(string name)
     {
         if (IsValidName(name)) File.Delete(PathFor(name));

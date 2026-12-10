@@ -7,6 +7,10 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
 {
     public DbSet<CalendarEvent> Events => Set<CalendarEvent>();
     public DbSet<Category> Categories => Set<Category>();
+    public DbSet<Location> Locations => Set<Location>();
+    public DbSet<EventSuggestion> EventSuggestions => Set<EventSuggestion>();
+    public DbSet<ProcessedPost> ProcessedPosts => Set<ProcessedPost>();
+    public DbSet<BotRun> BotRuns => Set<BotRun>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -28,6 +32,42 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         category.Property(c => c.Color).HasMaxLength(7).IsRequired();
         category.Property(c => c.GradientColor).HasMaxLength(7);
         category.HasIndex(c => c.Name).IsUnique();
+
+        var location = modelBuilder.Entity<Location>();
+        location.ToTable("Locations");
+        location.HasKey(l => l.Id);
+        location.Property(l => l.Name).HasMaxLength(EventLimits.LocationNameMax).IsRequired();
+        location.Property(l => l.Address).HasMaxLength(EventLimits.LocationMax);
+        location.Property(l => l.Url).HasMaxLength(EventLimits.UrlMax);
+        location.Property(l => l.EventsUrl).HasMaxLength(EventLimits.UrlMax);
+
+        // Event bot (see Services/Bot). Older SQLite files get these tables from BotSetup.
+        var suggestion = modelBuilder.Entity<EventSuggestion>();
+        suggestion.ToTable("EventSuggestions");
+        suggestion.HasKey(s => s.Id);
+        suggestion.Property(s => s.Title).HasMaxLength(EventLimits.TitleMax).IsRequired();
+        suggestion.Property(s => s.Description).HasMaxLength(EventLimits.DescriptionMax);
+        suggestion.Property(s => s.Location).HasMaxLength(EventLimits.LocationMax);
+        suggestion.Property(s => s.Category).HasMaxLength(EventLimits.CategoryMax);
+        suggestion.Property(s => s.Image).HasMaxLength(64);
+        suggestion.Property(s => s.SourceUrl).HasMaxLength(EventLimits.UrlMax);
+        suggestion.Property(s => s.SourceKey).HasMaxLength(200);
+        suggestion.Property(s => s.Confidence).HasMaxLength(20);
+        suggestion.Property(s => s.Notes).HasMaxLength(1000);
+        suggestion.Property(s => s.Status).HasMaxLength(20);
+        suggestion.HasIndex(s => s.Status);
+        suggestion.HasIndex(s => s.Start);
+
+        var processed = modelBuilder.Entity<ProcessedPost>();
+        processed.ToTable("ProcessedPosts");
+        processed.HasKey(p => p.Key);
+        processed.Property(p => p.Key).HasMaxLength(200);
+
+        var run = modelBuilder.Entity<BotRun>();
+        run.ToTable("BotRuns");
+        run.HasKey(r => r.Id);
+        run.Property(r => r.Trigger).HasMaxLength(20);
+        run.Property(r => r.Scope).HasMaxLength(EventLimits.LocationNameMax);
     }
 }
 
@@ -37,9 +77,22 @@ public static class EventLimits
     public const int DescriptionMax = 4000;
     public const int LocationMax = 300;
     public const int CategoryMax = 50;
+    public const int LocationNameMax = 100;
+    public const int UrlMax = 500;
 
     // One spelling for every category name: trimmed, single spaces, uppercase.
     public static string NormalizeCategory(string? name) =>
         string.Join(' ', (name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .ToUpperInvariant();
+
+    // Location names keep the admin's capitalization; only spacing is tidied.
+    public static string NormalizeLocation(string? name) =>
+        string.Join(' ', (name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    // Two location names are the same place when they match ignoring case and spacing.
+    public static bool SameLocation(string? a, string? b) =>
+        string.Equals(NormalizeLocation(a), NormalizeLocation(b), StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsWebUrl(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 }

@@ -134,7 +134,9 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
     // Remove an image file once no event shows it any more.
     private async Task DeleteImageIfUnused(string image, CancellationToken ct)
     {
-        if (image.Length == 0 || await db.Events.AnyAsync(x => x.Image == image, ct)) return;
+        if (image.Length == 0
+            || await db.Events.AnyAsync(x => x.Image == image, ct)
+            || await db.EventSuggestions.AnyAsync(x => x.Image == image && x.Status == SuggestionStatus.Pending, ct)) return;
         try
         {
             images.Delete(image);

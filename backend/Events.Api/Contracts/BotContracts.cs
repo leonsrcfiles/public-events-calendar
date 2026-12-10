@@ -1,0 +1,55 @@
+using Events.Api.Models;
+
+namespace Events.Api.Contracts;
+
+public record SuggestionResponse(
+    Guid Id,
+    int? LocationId,
+    string Location,
+    string Title,
+    string Description,
+    string Category,
+    string Image,
+    DateTime Start,
+    DateTime? End,
+    string SourceUrl,
+    string Confidence,
+    string Notes)
+{
+    public static SuggestionResponse From(EventSuggestion s) =>
+        new(s.Id, s.LocationId, s.Location, s.Title, s.Description, s.Category, s.Image, s.Start, s.End,
+            s.SourceUrl, s.Confidence, s.Notes);
+}
+
+/// <summary>Result of reading a pasted post: the new suggestions, plus how many were skipped and why.</summary>
+public record PasteResponse(int Found, IEnumerable<SuggestionResponse> Added, int Duplicates, int OutOfRange);
+
+/// <summary>Check one location (by id) or, when LocationId is null, all of them.</summary>
+public record BotRunRequest(int? LocationId);
+
+public record BotRunResponse(
+    int Id,
+    string Trigger,
+    string Scope,
+    DateTime StartedUtc,
+    DateTime? FinishedUtc,
+    int PostsRead,
+    int EventsFound,
+    int Errors,
+    string Log)
+{
+    // SQLite hands times back without a kind; mark them UTC so the JSON ends in "Z".
+    public static BotRunResponse From(BotRun r) =>
+        new(r.Id, r.Trigger, r.Scope, Utc(r.StartedUtc), r.FinishedUtc is { } f ? Utc(f) : null,
+            r.PostsRead, r.EventsFound, r.Errors, r.Log);
+
+    private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+}
+
+public record BotStatusResponse(
+    bool Running,
+    bool ClaudeReady,
+    bool DailyEnabled,
+    int DailyRunHour,
+    int Pending,
+    BotRunResponse? LastRun);
