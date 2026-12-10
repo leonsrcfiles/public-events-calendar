@@ -14,6 +14,9 @@ Events get there two ways:
      straight from the page, free. Each night becomes one repeating event from its next date on ("Every Tuesday",
      "1st Thursday", "Last Wednesday"…), with its banner as the flyer. A night with no time stated comes in at 9 PM,
      marked "Time not stated". "Every other week" nights are left out, since the calendar can't repeat that way.
+   - **Pages of flyers that link to Partiful** (like The Eagle's) are read free too: the bot opens each Partiful
+     link and reads the event there (exact times, description, flyer). Each event links to its Partiful page.
+     Private or cancelled Partiful events are skipped.
    - **Other pages** are read by Claude, and only when they've changed since the last check.
 2. **Paste a post (by hand).** Instagram can't be read automatically, because most venue accounts are
    age-restricted. Instead, screenshot a flyer or post, open To review, click the paste box and press **Ctrl+V**.
@@ -95,7 +98,8 @@ The daily check runs inside the API, so turn on **Always On** in App Service, or
 - `Services/Bot/EventBot.cs` runs a check. For each location with an `EventsUrl`, `WebPageReader` fetches the page.
   If it's a Squarespace events list, `SquarespaceEvents` parses it directly (times come from each event's Google
   Calendar link, in UTC). If it lists regular nights in sentences, `RegularNights` turns each into a repeating event
-  (SourceKey `regular-nights`, no per-event link). Otherwise the page is turned into text, and if it changed since the last read (`ProcessedPosts`),
+  (SourceKey `regular-nights`, no per-event link). If it links to Partiful events, `PartifulEvents` fetches each
+  (up to 40, 300 ms apart) and reads `__NEXT_DATA__` (SourceKey `partiful`, link = the Partiful page). Otherwise the page is turned into text, and if it changed since the last read (`ProcessedPosts`),
   `ClaudeEventReader` reads it. Either way, `SuggestionBuilder` saves new events as `EventSuggestions`.
 - `POST /api/suggestions/read` (Paste a post) takes form fields `text`, optional `locationId` and up to 4 `files`.
   The browser shrinks screenshots to 1568px JPEG first. Without a location, Claude names the venue and it's matched to the

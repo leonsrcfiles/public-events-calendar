@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "dgSpecHash": "VNO5PNfqcko=",
+  "dgSpecHash": "eo85PaH04Ik=",
   "success": true,
   "projectFilePath": "C:\\Users\\msmon\\public-events-calendar\\backend\\Events.Api\\Events.Api.csproj",
   "expectedPackageFiles": [
-    "C:\\Users\\msmon\\.nuget\\packages\\anglesharp\\1.1.2\\anglesharp.1.1.2.nupkg.sha512",
+    "C:\\Users\\msmon\\.nuget\\packages\\anglesharp\\1.11.1\\anglesharp.1.11.1.nupkg.sha512",
     "C:\\Users\\msmon\\.nuget\\packages\\microsoft.aspnetcore.authentication.jwtbearer\\10.0.15\\microsoft.aspnetcore.authentication.jwtbearer.10.0.15.nupkg.sha512",
     "C:\\Users\\msmon\\.nuget\\packages\\microsoft.aspnetcore.openapi\\10.0.15\\microsoft.aspnetcore.openapi.10.0.15.nupkg.sha512",
     "C:\\Users\\msmon\\.nuget\\packages\\microsoft.bcl.cryptography\\10.0.2\\microsoft.bcl.cryptography.10.0.2.nupkg.sha512",
@@ -29,18 +29,5 @@
     "C:\\Users\\msmon\\.nuget\\packages\\sqlitepclraw.provider.e_sqlite3\\2.1.13\\sqlitepclraw.provider.e_sqlite3.2.1.13.nupkg.sha512",
     "C:\\Users\\msmon\\.nuget\\packages\\system.identitymodel.tokens.jwt\\8.19.2\\system.identitymodel.tokens.jwt.8.19.2.nupkg.sha512"
   ],
-  "logs": [
-    {
-      "code": "NU1902",
-      "level": "Warning",
-      "message": "Package 'AngleSharp' 1.1.2 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-pgww-w46g-26qg",
-      "projectPath": "C:\\Users\\msmon\\public-events-calendar\\backend\\Events.Api\\Events.Api.csproj",
-      "warningLevel": 1,
-      "filePath": "C:\\Users\\msmon\\public-events-calendar\\backend\\Events.Api\\Events.Api.csproj",
-      "libraryId": "AngleSharp",
-      "targetGraphs": [
-        "net10.0"
-      ]
-    }
-  ]
+  "logs": []
 }

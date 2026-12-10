@@ -70,6 +70,12 @@ public class SuggestionBuilder
     /// <summary>SourceKey of repeating suggestions read from a page of regular nights (RegularNights, e.g. Pony's).</summary>
     public const string RegularNightsSourceKey = "regular-nights";
 
+    /// <summary>SourceKey of suggestions read from Partiful event pages (PartifulEvents), where SourceUrl is the event's page.</summary>
+    public const string PartifulSourceKey = "partiful";
+
+    /// <summary>Sources whose SourceUrl is the event's own page, so the link alone tells events apart.</summary>
+    private static bool HasOwnPage(string sourceKey) => sourceKey is ListedSourceKey or PartifulSourceKey;
+
     private readonly EventsDbContext db;
     private readonly EventImages images;
     private readonly List<KnownEvent> known;
@@ -112,7 +118,7 @@ public class SuggestionBuilder
                         && (s.Status == SuggestionStatus.Pending
                             || (s.Status == SuggestionStatus.Approved && (s.EventId == null || db.Events.Any(e => e.Id == s.EventId)))
                             || (includeDismissed && s.Status == SuggestionStatus.Dismissed)))
-            .Select(s => new { s.Title, s.Start, s.End, s.Location, s.Recurrence, Link = s.SourceKey == ListedSourceKey ? s.SourceUrl : "" })
+            .Select(s => new { s.Title, s.Start, s.End, s.Location, s.Recurrence, Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey ? s.SourceUrl : "" })
             .ToListAsync(ct);
 
         // Skipped dates of a repeating event count as known too, so the bot doesn't bring back a date the admin took out.
@@ -238,7 +244,7 @@ public class SuggestionBuilder
                 End = f.End,
                 Recurrence = f.Recurrence,
                 SourceUrl = Cut(link.Length > 0 ? link : sourceUrl, EventLimits.UrlMax),
-                SourceKey = Cut(c.Combined && sourceKey == ListedSourceKey ? ListedRepeatSourceKey : sourceKey, 200),
+                SourceKey = Cut(c.Combined && HasOwnPage(sourceKey) ? ListedRepeatSourceKey : sourceKey, 200),
                 Confidence = Cut(f.Confidence, 20),
                 Notes = Cut(notes, 1000),
                 Status = SuggestionStatus.Pending,

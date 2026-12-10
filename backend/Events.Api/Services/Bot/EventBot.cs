@@ -7,8 +7,9 @@ using Microsoft.Extensions.Options;
 namespace Events.Api.Services.Bot;
 
 // Checks each location's events page and saves the events it finds as suggestions for an admin to review.
-// Squarespace events lists (like Kremwerk's) and pages listing regular nights in sentences (like Pony's) are read
-// straight from the HTML; other pages are read by Claude, only when they've changed. One run at a time; runs happen in the background.
+// Squarespace events lists (like Kremwerk's), pages listing regular nights in sentences (like Pony's) and pages
+// linking to Partiful events (like The Eagle's) are read straight from the HTML; other pages are read by Claude,
+// only when they've changed. One run at a time; runs happen in the background.
 // (Instagram isn't read automatically: most venue accounts are age-restricted. Admins paste posts instead.)
 public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<EventBot> logger)
 {
@@ -161,6 +162,42 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     run.EventsFound += regular.Added.Count;
                     return $"{Plural(nights.Count, "regular night")} on the page, {regular.Added.Count} new" +
                            (regular.Duplicates > 0 ? $", {regular.Duplicates} already known." : ".");
+                }
+
+                // Flyers linking to Partiful events (like The Eagle's page): open each link and read the event there.
+                var partiful = PartifulEvents.FindLinks(html, baseUri);
+                if (partiful.Count > 0)
+                {
+                    var read = new List<FoundEvent>();
+                    var unreadable = 0;
+                    foreach (var link in partiful.Take(PartifulEvents.MaxEvents))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        try
+                        {
+                            var (eventHtml, _) = await web.FetchAsync(link.Url, ct);
+                            if (PartifulEvents.Parse(eventHtml, link) is { } partifulEvent) read.Add(partifulEvent);
+                            else unreadable++;
+                        }
+                        catch (Exception ex) when ((ex is HttpRequestException or BotSourceException or TaskCanceledException)
+                                                   && !ct.IsCancellationRequested)
+                        {
+                            unreadable++;
+                        }
+                        await Task.Delay(300, ct); // one page at a time, gently
+                    }
+
+                    var fromPartiful = await builder.AddAsync(read, [], location, location.EventsUrl, SuggestionBuilder.PartifulSourceKey, ct,
+                        (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                    run.PostsRead++;
+                    run.EventsFound += fromPartiful.Added.Count;
+                    var parts = new List<string> { $"{Plural(partiful.Count, "Partiful event")} linked", $"{fromPartiful.Added.Count} new" };
+                    if (fromPartiful.Duplicates > 0) parts.Add($"{fromPartiful.Duplicates} already known");
+                    if (fromPartiful.OutOfRange > 0) parts.Add($"{fromPartiful.OutOfRange} past or too far ahead");
+                    if (fromPartiful.Merged > 0) parts.Add($"{Plural(fromPartiful.Merged, "more date")} folded into repeating events");
+                    if (unreadable > 0) parts.Add($"{unreadable} couldn't be read or aren't public");
+                    if (partiful.Count > PartifulEvents.MaxEvents) parts.Add($"only the first {PartifulEvents.MaxEvents} were read");
+                    return string.Join(", ", parts) + ".";
                 }
 
                 if (!claude.IsConfigured)
