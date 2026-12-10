@@ -23,6 +23,9 @@ public class EventSuggestion
     public DateTime Start { get; set; }
     public DateTime? End { get; set; }
 
+    // Repeat rule when the event repeats (see Services/Recurrence.cs), or empty. Start is then the next date.
+    public string Recurrence { get; set; } = string.Empty;
+
     // The events page it came from (empty for pasted posts).
     public string SourceUrl { get; set; } = string.Empty;
     public string SourceKey { get; set; } = string.Empty;

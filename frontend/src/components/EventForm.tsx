@@ -9,6 +9,26 @@ import {
 import type { Category } from '../api/categories';
 import { sameLocation, type Location } from '../api/locations';
 import { categoryBackground, normalizeCategory } from '../categories';
+import {
+  describeRule,
+  forStart,
+  formatDay,
+  formatRule,
+  MAX_COUNT,
+  MAX_INTERVAL,
+  newRule,
+  ordinal,
+  parseRule,
+  ruleDates,
+  addDays,
+  weekdayOf,
+  WEEK_ORDER,
+  WEEKDAY_NAMES,
+  WEEKDAY_SHORT,
+  type Frequency,
+  type MonthlyDay,
+  type RepeatRule,
+} from '../recurrence';
 
 type Props = {
   /** Existing event to edit, or null to create a new one. */
@@ -25,6 +45,10 @@ type Props = {
   locations: Location[];
   /** Gets an admin access token (for image uploads). */
   getAccessToken: () => Promise<string>;
+  /** Show the "Repeats" section (off when changing one date of a repeating event). Default true. */
+  allowRepeat?: boolean;
+  /** Save button text instead of "Save changes" / "Add event". */
+  submitLabel?: string;
   onSave: (data: EventInputData) => Promise<void>;
   onCancel: () => void;
 };
@@ -33,7 +57,41 @@ type Props = {
 const toInputValue = (value: string | null | undefined) => (value ? value.slice(0, 16) : '');
 const toApiValue = (value: string) => (value ? `${value}:00` : null);
 
-export function EventForm({ event, draft, heading, initialDate, categories, locations, getAccessToken, onSave, onCancel }: Props) {
+type MonthlyMode = 'day' | 'weeks';
+type EndMode = 'never' | 'until' | 'count';
+
+/** Weeks of the month to pick from: 1st–4th and the last. */
+const MONTH_WEEKS = [1, 2, 3, 4, -1];
+
+// Which week of its month a date is in: 1–4, or -1 (the last) for a 5th.
+function weekOf(date: string) {
+  const week = Math.floor((Number(date.slice(8, 10)) - 1) / 7) + 1;
+  return week <= 4 ? week : -1;
+}
+
+// Every picked week on every picked day, e.g. weeks 1 and 3 on Monday → the 1st and 3rd Monday.
+const combine = (weeks: number[], days: number[]): MonthlyDay[] =>
+  weeks.flatMap((week) => days.map((day) => ({ week, day })));
+
+// Points a monthly rule at the start date: the same day number, or the same week and weekday of the month.
+function monthlyFor(rule: RepeatRule, mode: MonthlyMode, date: string): RepeatRule {
+  if (mode === 'day') return { ...rule, monthDay: Number(date.slice(8, 10)), monthlyDays: [] };
+  return { ...rule, monthDay: null, monthlyDays: [{ week: weekOf(date), day: weekdayOf(date) }] };
+}
+
+export function EventForm({
+  event,
+  draft,
+  heading,
+  initialDate,
+  categories,
+  locations,
+  getAccessToken,
+  allowRepeat = true,
+  submitLabel,
+  onSave,
+  onCancel,
+}: Props) {
   const base = event ?? draft;
   const [title, setTitle] = useState(base?.title ?? '');
   const [start, setStart] = useState(
@@ -49,9 +107,89 @@ export function EventForm({ event, draft, heading, initialDate, categories, loca
   });
   const [description, setDescription] = useState(base?.description ?? '');
   const [image, setImage] = useState(base?.image ?? '');
+  // Repeating: the rule (null = doesn't repeat), how it ends, and the dates it skips.
+  const [rule, setRule] = useState<RepeatRule | null>(() => {
+    const parsed = parseRule(base?.recurrence);
+    return parsed && base ? forStart(parsed, base.start.slice(0, 10)) : null;
+  });
+  const [endMode, setEndMode] = useState<EndMode>(rule?.until ? 'until' : rule?.count ? 'count' : 'never');
+  const [until, setUntil] = useState(rule?.until ?? '');
+  const [count, setCount] = useState(String(rule?.count ?? 10));
+  const [skipped, setSkipped] = useState<string[]>(base?.excludedDates ?? []);
+  const startDate = start.slice(0, 10);
+  const monthlyMode: MonthlyMode = rule?.monthDay != null ? 'day' : 'weeks';
+  // The weeks and days picked for a monthly "certain weeks" repeat.
+  const monthWeeks = [...new Set(rule?.monthlyDays.map((m) => m.week) ?? [])];
+  const monthDays = [...new Set(rule?.monthlyDays.map((m) => m.day) ?? [])];
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Moving the start keeps a repeat that follows it (the start's weekday, or its day/weekday of the month).
+  function handleStartChange(value: string) {
+    const oldDate = start.slice(0, 10);
+    const newDate = value.slice(0, 10);
+    setStart(value);
+    if (!rule || !oldDate || !newDate || oldDate === newDate) return;
+    if (rule.freq === 'WEEKLY' && rule.weekdays.length === 1 && rule.weekdays[0] === weekdayOf(oldDate)) {
+      setRule({ ...rule, weekdays: [weekdayOf(newDate)] });
+    } else if (rule.freq === 'MONTHLY') {
+      const only = rule.monthlyDays.length === 1 ? rule.monthlyDays[0] : null;
+      if (monthlyMode === 'day') setRule(monthlyFor(rule, 'day', newDate));
+      else if (only && only.week === weekOf(oldDate) && only.day === weekdayOf(oldDate)) {
+        setRule(monthlyFor(rule, 'weeks', newDate));
+      }
+    }
+  }
+
+  function handleFrequencyChange(value: Frequency | '') {
+    if (!value) {
+      setRule(null);
+      return;
+    }
+    const date = startDate || new Date().toISOString().slice(0, 10);
+    // Monthly starts on "certain weeks" (e.g. the 3rd Tuesday), the usual kind of monthly night.
+    setRule(value === 'MONTHLY' ? monthlyFor(newRule(value, date), 'weeks', date) : newRule(value, date));
+  }
+
+  function toggleMonthWeek(week: number) {
+    if (!rule) return;
+    const weeks = monthWeeks.includes(week) ? monthWeeks.filter((w) => w !== week) : [...monthWeeks, week];
+    const days = monthDays.length > 0 ? monthDays : [weekdayOf(startDate)];
+    setRule({ ...rule, monthlyDays: combine(weeks, days) });
+  }
+
+  function toggleMonthDay(day: number) {
+    if (!rule) return;
+    const days = monthDays.includes(day) ? monthDays.filter((d) => d !== day) : [...monthDays, day];
+    const weeks = monthWeeks.length > 0 ? monthWeeks : [weekOf(startDate)];
+    setRule({ ...rule, monthlyDays: combine(weeks, days) });
+  }
+
+  function toggleWeekday(day: number) {
+    if (!rule) return;
+    const weekdays = rule.weekdays.includes(day) ? rule.weekdays.filter((d) => d !== day) : [...rule.weekdays, day];
+    setRule({ ...rule, weekdays });
+  }
+
+  // The rule as it will be saved, with how it ends.
+  function finalRule(): RepeatRule | null {
+    if (!rule) return null;
+    return {
+      ...rule,
+      until: endMode === 'until' && until ? until : null,
+      count: endMode === 'count' ? Number(count) : null,
+    };
+  }
+
+  const repeatPreview = (() => {
+    const r = finalRule();
+    if (!r || !startDate) return null;
+    if (r.freq === 'WEEKLY' && r.weekdays.length === 0) return null;
+    if (r.freq === 'MONTHLY' && r.monthDay === null && r.monthlyDays.length === 0) return null;
+    const dates = ruleDates(r, startDate, startDate, addDays(startDate, 800), new Set(skipped)).slice(0, 4);
+    return { text: describeRule(r, startDate), dates };
+  })();
 
   function handleCategoryChange(value: string) {
     setCategory(value);
@@ -103,6 +241,34 @@ export function EventForm({ event, draft, heading, initialDate, categories, loca
       return;
     }
 
+    const repeat = allowRepeat ? finalRule() : null;
+    if (repeat) {
+      if (repeat.freq === 'WEEKLY' && repeat.weekdays.length === 0) {
+        setError('Pick at least one day for the event to repeat on.');
+        return;
+      }
+      if (repeat.freq === 'MONTHLY' && repeat.monthDay === null && repeat.monthlyDays.length === 0) {
+        setError('Pick at least one week and one day of the month.');
+        return;
+      }
+      if (!Number.isInteger(repeat.interval) || repeat.interval < 1 || repeat.interval > MAX_INTERVAL) {
+        setError(`"Every" must be a number from 1 to ${MAX_INTERVAL}.`);
+        return;
+      }
+      if (endMode === 'until' && (!until || until < startDate)) {
+        setError('Pick an end date for the repeat, on or after the start.');
+        return;
+      }
+      if (endMode === 'count' && (!Number.isInteger(repeat.count) || repeat.count! < 1 || repeat.count! > MAX_COUNT)) {
+        setError(`The number of times must be from 1 to ${MAX_COUNT}.`);
+        return;
+      }
+      if (repeatPreview && repeatPreview.dates.length === 0) {
+        setError('This repeat has no dates left. Check the days and the end.');
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       await onSave({
@@ -114,6 +280,8 @@ export function EventForm({ event, draft, heading, initialDate, categories, loca
         color,
         location: location.trim(),
         description: description.trim(),
+        recurrence: repeat ? formatRule(repeat) : '',
+        excludedDates: repeat ? skipped.filter((d) => d > startDate) : [],
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
@@ -136,7 +304,7 @@ export function EventForm({ event, draft, heading, initialDate, categories, loca
           <input
             type="datetime-local"
             value={start}
-            onChange={(e) => setStart(e.target.value)}
+            onChange={(e) => handleStartChange(e.target.value)}
             required
           />
         </label>
@@ -145,6 +313,153 @@ export function EventForm({ event, draft, heading, initialDate, categories, loca
           <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
         </label>
       </div>
+
+      {allowRepeat && (
+        <fieldset className="repeat-field">
+          <legend className="field-label">Repeats</legend>
+          <div className="repeat-row">
+            <select
+              value={rule?.freq ?? ''}
+              onChange={(e) => handleFrequencyChange(e.target.value as Frequency | '')}
+              aria-label="How often it repeats"
+            >
+              <option value="">Doesn't repeat</option>
+              <option value="WEEKLY">Weekly</option>
+              <option value="MONTHLY">Monthly</option>
+              <option value="DAILY">Daily</option>
+            </select>
+            {/* "Every 2 weeks" etc. only shows for an event that already has it: use weeks of the month instead. */}
+            {rule && rule.interval > 1 && (
+              <label className="repeat-inline">
+                every
+                <input
+                  type="number"
+                  min={1}
+                  max={MAX_INTERVAL}
+                  value={rule.interval}
+                  onChange={(e) => setRule({ ...rule, interval: Math.max(1, Number(e.target.value) || 1) })}
+                />
+                {rule.freq === 'DAILY' ? 'day(s)' : rule.freq === 'WEEKLY' ? 'week(s)' : 'month(s)'}
+              </label>
+            )}
+          </div>
+
+          {rule?.freq === 'WEEKLY' && (
+            <div className="weekday-picker" role="group" aria-label="Days of the week">
+              {WEEK_ORDER.map((day) => (
+                <button
+                  key={day}
+                  type="button"
+                  className={`weekday-button ${rule.weekdays.includes(day) ? 'active' : ''}`}
+                  aria-pressed={rule.weekdays.includes(day)}
+                  title={WEEKDAY_NAMES[day]}
+                  onClick={() => toggleWeekday(day)}
+                >
+                  {WEEKDAY_SHORT[day]}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {rule?.freq === 'MONTHLY' && startDate && (
+            <>
+              <select
+                value={monthlyMode}
+                onChange={(e) => setRule(monthlyFor(rule, e.target.value as MonthlyMode, startDate))}
+                aria-label="Which day of the month"
+              >
+                <option value="weeks">On certain weeks, like the 1st and 3rd Monday</option>
+                <option value="day">On day {Number(startDate.slice(8, 10))} of the month</option>
+              </select>
+              {monthlyMode === 'weeks' && (
+                <>
+                  <div className="weekday-picker" role="group" aria-label="Weeks of the month">
+                    {MONTH_WEEKS.map((week) => (
+                      <button
+                        key={week}
+                        type="button"
+                        className={`weekday-button ${monthWeeks.includes(week) ? 'active' : ''}`}
+                        aria-pressed={monthWeeks.includes(week)}
+                        onClick={() => toggleMonthWeek(week)}
+                      >
+                        {week === -1 ? 'Last' : ordinal(week)}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="weekday-picker" role="group" aria-label="Days of the week">
+                    {WEEK_ORDER.map((day) => (
+                      <button
+                        key={day}
+                        type="button"
+                        className={`weekday-button ${monthDays.includes(day) ? 'active' : ''}`}
+                        aria-pressed={monthDays.includes(day)}
+                        title={WEEKDAY_NAMES[day]}
+                        onClick={() => toggleMonthDay(day)}
+                      >
+                        {WEEKDAY_SHORT[day]}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {rule && (
+            <div className="repeat-row">
+              <select value={endMode} onChange={(e) => setEndMode(e.target.value as EndMode)} aria-label="When it ends">
+                <option value="never">No end date</option>
+                <option value="until">Ends on…</option>
+                <option value="count">Ends after…</option>
+              </select>
+              {endMode === 'until' && (
+                <input type="date" value={until} min={startDate} onChange={(e) => setUntil(e.target.value)} aria-label="Last date" />
+              )}
+              {endMode === 'count' && (
+                <label className="repeat-inline">
+                  <input
+                    type="number"
+                    min={1}
+                    max={MAX_COUNT}
+                    value={count}
+                    onChange={(e) => setCount(e.target.value)}
+                  />
+                  times
+                </label>
+              )}
+            </div>
+          )}
+
+          {rule && repeatPreview && (
+            <p className="field-hint">
+              {repeatPreview.text}.{' '}
+              {repeatPreview.dates.length > 0 && <>Next: {repeatPreview.dates.map((d) => formatDay(d)).join(' · ')}</>}
+              {repeatPreview.dates[0] && repeatPreview.dates[0] !== startDate && (
+                <> (it starts {formatDay(repeatPreview.dates[0])}, the first matching day)</>
+              )}
+            </p>
+          )}
+
+          {rule && skipped.length > 0 && (
+            <div className="skipped-dates">
+              <span className="field-hint">Skipped:</span>
+              {skipped.map((d) => (
+                <span key={d} className="skipped-date">
+                  {formatDay(d, true)}
+                  <button
+                    type="button"
+                    aria-label={`Bring back ${formatDay(d, true)}`}
+                    title="Bring this date back"
+                    onClick={() => setSkipped(skipped.filter((x) => x !== d))}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </fieldset>
+      )}
 
       <div className="form-row">
         <label>
@@ -248,7 +563,7 @@ export function EventForm({ event, draft, heading, initialDate, categories, loca
           Cancel
         </button>
         <button type="submit" className="primary-button" disabled={saving || uploading}>
-          {saving ? 'Saving…' : event ? 'Save changes' : 'Add event'}
+          {saving ? 'Saving…' : submitLabel ?? (event ? 'Save changes' : 'Add event')}
         </button>
       </div>
     </form>

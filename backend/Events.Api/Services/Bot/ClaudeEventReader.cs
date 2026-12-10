@@ -29,6 +29,7 @@ public record PostToRead(
 /// <param name="ImageNumber">Which of the post's images is this event's flyer (1-based), or 0.</param>
 /// <param name="ImageUrl">Flyer to download instead (events pages read without Claude), or empty.</param>
 /// <param name="Link">The event's own page, or empty.</param>
+/// <param name="Recurrence">Repeat rule (see Services/Recurrence.cs) when the event repeats, or empty.</param>
 public record FoundEvent(
     string Title,
     string Venue,
@@ -41,7 +42,8 @@ public record FoundEvent(
     string Confidence,
     string Notes,
     string ImageUrl = "",
-    string Link = "");
+    string Link = "",
+    string Recurrence = "");
 
 /// <summary>The Claude API failed. StopRun: it would fail the same way for every post (bad key, no credit…).</summary>
 public class ClaudeException(string message, bool stopRun) : Exception(message)
@@ -173,7 +175,16 @@ public class ClaudeEventReader(HttpClient http, IOptionsMonitor<EventBotOptions>
             - Record only events with a date from today up to six months ahead. Skip past events, recaps, photo dumps, general announcements, merch, drink specials without an event, hiring posts and giveaways.
             - Venue: the calendar's venues are: {venues}. If the event is at one of them, set venue to that exact name; otherwise write the venue as stated, or "" if none is given. The source is usually where the event happens.
             - Work out relative dates ("this Friday", "tonight", "next Saturday") from when the post was published. If the year is missing, use the next upcoming date.
-            - One entry per date. If a series lists several dates, record each date. For a recurring night with no specific dates ("every Thursday"), record the next 4 occurrences from today and add the note "Recurring: dates worked out".
+            - If a post lists specific dates, record one entry per date and leave repeats empty.
+            - For a recurring night with no specific dates ("every Thursday", "first Saturday of the month", "1st and 3rd Mondays"), record it once: start is its next date from today, and repeats is the rule, written like one of these:
+              every Thursday: FREQ=WEEKLY;BYDAY=TH
+              every Friday and Saturday: FREQ=WEEKLY;BYDAY=FR,SA
+              first Saturday of the month: FREQ=MONTHLY;BYDAY=1SA (use 2, 3 or 4 for the 2nd to 4th, -1 for the last)
+              1st and 3rd Monday of the month: FREQ=MONTHLY;BYDAY=1MO,3MO
+              3rd Tuesday of the month: FREQ=MONTHLY;BYDAY=3TU
+              the 15th of every month: FREQ=MONTHLY;BYMONTHDAY=15
+              Add ;UNTIL=YYYYMMDD when the post says when it ends (for example "every Sunday through March"). Day codes: MO TU WE TH FR SA SU.
+              Use only these forms. "Every other week" doesn't fit them: record the next date only and explain the pattern in notes (the admin will set it, for example as the 1st and 3rd weekday). Do the same for any other pattern that doesn't fit.
             - Use the start or doors time. If no time is given, use 21:00, set time_stated to false and add the note "Time not stated". If the event ends after midnight, the end is on the next day's date.
             - Choose the category that fits best from this list, or "" if none fits: {categories}.
             - Write the title as the event is promoted (for example "Butch Please: Drag King Night"), without the date, venue name, hashtags or emoji, unless the event has no name of its own.
@@ -200,10 +211,11 @@ public class ClaudeEventReader(HttpClient http, IOptionsMonitor<EventBotOptions>
                   "category": { "type": "string", "enum": [] },
                   "description": { "type": "string" },
                   "image": { "type": "integer", "description": "Number of the image that is this event's flyer, or 0 if none" },
+                  "repeats": { "type": "string", "description": "Repeat rule for a recurring night, like FREQ=WEEKLY;BYDAY=TH or FREQ=MONTHLY;BYDAY=1MO,3MO, or empty" },
                   "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
                   "notes": { "type": "string", "description": "What the admin should double-check, or empty" }
                 },
-                "required": ["title", "venue", "start", "end", "time_stated", "category", "description", "image", "confidence", "notes"]
+                "required": ["title", "venue", "start", "end", "time_stated", "category", "description", "image", "repeats", "confidence", "notes"]
               }
             }
           },
@@ -239,6 +251,21 @@ public class ClaudeEventReader(HttpClient http, IOptionsMonitor<EventBotOptions>
             if (title.Length == 0 || !TryParseLocal(Str(e["start"]), out var start)) continue;
             DateTime? end = TryParseLocal(Str(e["end"]), out var endValue) && endValue > start ? endValue : null;
 
+            var notes = Clean(Str(e["notes"]));
+            var repeats = Clean(Str(e["repeats"]));
+            if (repeats.Length > 0)
+            {
+                if (RecurrenceRule.TryParse(repeats, out var rule, out _))
+                {
+                    repeats = rule.ForStart(DateOnly.FromDateTime(start)).ToString();
+                }
+                else
+                {
+                    notes = string.Join(' ', new[] { notes, $"Said to repeat ({repeats}), but the pattern couldn't be used: set it in the form." }.Where(n => n.Length > 0));
+                    repeats = string.Empty;
+                }
+            }
+
             found.Add(new FoundEvent(
                 title,
                 Clean(Str(e["venue"])),
@@ -249,7 +276,8 @@ public class ClaudeEventReader(HttpClient http, IOptionsMonitor<EventBotOptions>
                 Clean(Str(e["description"])),
                 Int(e["image"]) ?? 0,
                 Str(e["confidence"]) ?? string.Empty,
-                Clean(Str(e["notes"]))));
+                notes,
+                Recurrence: repeats));
         }
         return found;
     }

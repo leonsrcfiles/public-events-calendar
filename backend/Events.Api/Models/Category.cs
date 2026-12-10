@@ -16,4 +16,8 @@ public class Category
 
     // Position in the filter bar (lowest first).
     public int SortOrder { get; set; }
+
+    // Words the event bot looks for in a found event's title and description, e.g. "drag, drag king, queen".
+    // Stored lowercase, comma-separated (see Services/Bot/CategoryKeywords.cs).
+    public string Keywords { get; set; } = string.Empty;
 }

@@ -14,11 +14,23 @@ public record EventResponse(
     string Image,
     DateTime Start,
     DateTime? End,
-    string Color)
+    string Color,
+    string Recurrence,
+    IReadOnlyList<string> ExcludedDates)
 {
     public static EventResponse From(CalendarEvent e) =>
-        new(e.Id, e.Title, e.Description, e.Location, e.Category, e.Image, e.Start, e.End, e.Color);
+        new(e.Id, e.Title, e.Description, e.Location, e.Category, e.Image, e.Start, e.End, e.Color,
+            e.Recurrence, Series.ParseDates(e.ExcludedDates).Select(Series.FormatDate).ToList());
 }
+
+/// <summary>A date of a repeating event, as YYYY-MM-DD.</summary>
+public record OccurrenceRequest([Required] string Date);
+
+/// <summary>
+/// After one date of a repeating event was changed on its own: the series (now skipping it, or null when that was
+/// its last date and it was removed) and the new event.
+/// </summary>
+public record DetachResponse(EventResponse? Series, EventResponse Event);
 
 // What an admin sends to create or update an event. Only these fields can be set
 // by a client, so ids and timestamps can't be overwritten.
@@ -47,6 +59,13 @@ public class EventRequest : IValidatableObject
     [RegularExpression("^#[0-9a-fA-F]{6}$", ErrorMessage = "Color must be a hex value like #2563eb.")]
     public string? Color { get; set; }
 
+    // How the event repeats, e.g. FREQ=WEEKLY;BYDAY=TH (see Services/Recurrence.cs), or empty for a one-off.
+    [StringLength(RecurrenceRule.MaxLength)]
+    public string? Recurrence { get; set; }
+
+    // Dates a repeating event skips, as YYYY-MM-DD.
+    public List<string>? ExcludedDates { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (string.IsNullOrWhiteSpace(Title))
@@ -63,6 +82,39 @@ public class EventRequest : IValidatableObject
         {
             yield return new ValidationResult("Image isn't a valid uploaded image.", [nameof(Image)]);
         }
+
+        if (!string.IsNullOrWhiteSpace(Recurrence))
+        {
+            if (!RecurrenceRule.TryParse(Recurrence, out var rule, out var error))
+            {
+                yield return new ValidationResult(error, [nameof(Recurrence)]);
+            }
+            else if (Start is not null)
+            {
+                var first = DateOnly.FromDateTime(Start.Value);
+                rule = rule.ForStart(first);
+                if (rule.Until is { } until && until < first)
+                {
+                    yield return new ValidationResult("The repeat ends before the event starts.", [nameof(Recurrence)]);
+                }
+                else if (rule.FirstOnOrAfter(first, first) is null)
+                {
+                    yield return new ValidationResult("This repeat has no dates. Check the days and the end.", [nameof(Recurrence)]);
+                }
+            }
+        }
+
+        if (ExcludedDates is { Count: > 0 })
+        {
+            if (ExcludedDates.Count > Series.MaxSkippedDates)
+            {
+                yield return new ValidationResult($"Up to {Series.MaxSkippedDates} dates can be skipped.", [nameof(ExcludedDates)]);
+            }
+            if (ExcludedDates.Any(d => !Series.TryParseDate(d, out _)))
+            {
+                yield return new ValidationResult("Skipped dates must look like 2026-12-25.", [nameof(ExcludedDates)]);
+            }
+        }
     }
 
     public void ApplyTo(CalendarEvent e)
@@ -76,5 +128,28 @@ public class EventRequest : IValidatableObject
         e.Start = DateTime.SpecifyKind(Start!.Value, DateTimeKind.Unspecified);
         e.End = End is null ? null : DateTime.SpecifyKind(End.Value, DateTimeKind.Unspecified);
         e.Color = string.IsNullOrWhiteSpace(Color) ? "#2563eb" : Color.ToLowerInvariant();
+        ApplyRepeat(e);
+    }
+
+    // Stores the rule in one spelling and makes the start the first date of the series (so "every Thursday"
+    // starting on a Tuesday starts that Thursday). Skipped dates before the start are dropped.
+    private void ApplyRepeat(CalendarEvent e)
+    {
+        e.Recurrence = string.Empty;
+        e.ExcludedDates = string.Empty;
+        if (string.IsNullOrWhiteSpace(Recurrence) || !RecurrenceRule.TryParse(Recurrence, out var rule, out _)) return;
+
+        var start = e.Start;
+        var end = e.End;
+        var text = rule.ForStart(DateOnly.FromDateTime(start)).ToString();
+        // A skipped first date moves the start on to the next date that isn't skipped.
+        var skipped = Series.FormatDates(Series.ParseDates(ExcludedDates));
+        if (!Series.TryMoveTo(DateOnly.FromDateTime(start), ref start, ref end, ref text, skipped)) return;
+
+        e.Start = start;
+        e.End = end;
+        e.Recurrence = text;
+        var first = DateOnly.FromDateTime(start);
+        e.ExcludedDates = Series.FormatDates(Series.ParseDates(skipped).Where(d => d > first));
     }
 }

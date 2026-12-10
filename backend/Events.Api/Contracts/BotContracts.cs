@@ -14,11 +14,12 @@ public record SuggestionResponse(
     DateTime? End,
     string SourceUrl,
     string Confidence,
-    string Notes)
+    string Notes,
+    string Recurrence)
 {
     public static SuggestionResponse From(EventSuggestion s) =>
         new(s.Id, s.LocationId, s.Location, s.Title, s.Description, s.Category, s.Image, s.Start, s.End,
-            s.SourceUrl, s.Confidence, s.Notes);
+            s.SourceUrl, s.Confidence, s.Notes, s.Recurrence);
 }
 
 /// <summary>Result of reading a pasted post: the new suggestions, plus how many were skipped and why.</summary>

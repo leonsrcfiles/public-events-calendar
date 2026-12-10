@@ -2,7 +2,7 @@ using Events.Api.Models;
 
 namespace Events.Api.Data;
 
-// Sample events for local development only. Not run in production.
+// Sample events for local development only: added to a brand-new database (see Program.cs). Not run in production.
 public static class SeedData
 {
     public static void Initialize(EventsDbContext db)

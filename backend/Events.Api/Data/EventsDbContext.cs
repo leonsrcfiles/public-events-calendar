@@ -23,6 +23,8 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         entity.Property(e => e.Category).HasMaxLength(EventLimits.CategoryMax);
         entity.Property(e => e.Color).HasMaxLength(7);
         entity.Property(e => e.Image).HasMaxLength(64);
+        entity.Property(e => e.Recurrence).HasMaxLength(Services.RecurrenceRule.MaxLength);
+        entity.Property(e => e.ExcludedDates).HasMaxLength(EventLimits.ExcludedDatesMax);
         entity.HasIndex(e => e.Start);
 
         var category = modelBuilder.Entity<Category>();
@@ -31,6 +33,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         category.Property(c => c.Name).HasMaxLength(EventLimits.CategoryMax).IsRequired();
         category.Property(c => c.Color).HasMaxLength(7).IsRequired();
         category.Property(c => c.GradientColor).HasMaxLength(7);
+        category.Property(c => c.Keywords).HasMaxLength(Services.Bot.CategoryKeywords.MaxLength);
         category.HasIndex(c => c.Name).IsUnique();
 
         var location = modelBuilder.Entity<Location>();
@@ -50,6 +53,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         suggestion.Property(s => s.Location).HasMaxLength(EventLimits.LocationMax);
         suggestion.Property(s => s.Category).HasMaxLength(EventLimits.CategoryMax);
         suggestion.Property(s => s.Image).HasMaxLength(64);
+        suggestion.Property(s => s.Recurrence).HasMaxLength(Services.RecurrenceRule.MaxLength);
         suggestion.Property(s => s.SourceUrl).HasMaxLength(EventLimits.UrlMax);
         suggestion.Property(s => s.SourceKey).HasMaxLength(200);
         suggestion.Property(s => s.Confidence).HasMaxLength(20);
@@ -79,6 +83,8 @@ public static class EventLimits
     public const int CategoryMax = 50;
     public const int LocationNameMax = 100;
     public const int UrlMax = 500;
+    // Skipped dates of a repeating event: up to Series.MaxSkippedDates dates of 11 characters.
+    public const int ExcludedDatesMax = 4000;
 
     // One spelling for every category name: trimmed, single spaces, uppercase.
     public static string NormalizeCategory(string? name) =>

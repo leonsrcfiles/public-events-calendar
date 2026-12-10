@@ -1,12 +1,13 @@
 using System.ComponentModel.DataAnnotations;
 using Events.Api.Data;
 using Events.Api.Models;
+using Events.Api.Services.Bot;
 
 namespace Events.Api.Contracts;
 
-public record CategoryResponse(int Id, string Name, string Color, string? GradientColor, int SortOrder)
+public record CategoryResponse(int Id, string Name, string Color, string? GradientColor, int SortOrder, string Keywords)
 {
-    public static CategoryResponse From(Category c) => new(c.Id, c.Name, c.Color, c.GradientColor, c.SortOrder);
+    public static CategoryResponse From(Category c) => new(c.Id, c.Name, c.Color, c.GradientColor, c.SortOrder, c.Keywords);
 }
 
 public class CategoryRequest : IValidatableObject
@@ -20,6 +21,12 @@ public class CategoryRequest : IValidatableObject
     // Optional: leave empty for a single color, or give a second color for a gradient.
     [RegularExpression("^(#[0-9a-fA-F]{6})?$", ErrorMessage = "Gradient color must be a hex value like #2563eb.")]
     public string? GradientColor { get; set; }
+
+    // Comma-separated words the event bot looks for in found events (optional).
+    [StringLength(CategoryKeywords.MaxLength)]
+    public string? Keywords { get; set; }
+
+    public string NormalizedKeywords => CategoryKeywords.Normalize(Keywords);
 
     // Lowercase hex, or null when there's no gradient.
     public string? NormalizedGradientColor =>

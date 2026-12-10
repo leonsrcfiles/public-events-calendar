@@ -19,6 +19,7 @@ import { EventForm } from './components/EventForm';
 import { LocationManager } from './components/LocationManager';
 import { ReviewQueue } from './components/ReviewQueue';
 import { Hero } from './components/Hero';
+import { addDays, describeRecurrence, formatDay, occurrencesOf, seattleToday } from './recurrence';
 import './App.css';
 
 const ALL = 'All events';
@@ -33,12 +34,37 @@ function shapeOf(img: HTMLImageElement): ImageShape {
   return 'square';
 }
 
-// suggestion: the form is adding an event the bot found.
-type FormState = { event: CalendarEvent | null; initialDate?: string; suggestion?: Suggestion } | null;
+// One date of an event as shown on the calendar: a one-off event, or one date of a repeating one
+// (start/end moved to that date). `series` is the stored event; `key` is unique per date.
+type Shown = CalendarEvent & { key: string; date: string; series: CalendarEvent };
+
+// Each date of these events from `from` to `to` (YYYY-MM-DD, inclusive).
+function expand(list: CalendarEvent[], from: string, to: string): Shown[] {
+  return list.flatMap((e) =>
+    occurrencesOf(e, from, to).map((o) => ({
+      ...e,
+      start: o.start,
+      end: o.end,
+      date: o.date,
+      key: e.recurrence ? `${e.id}::${o.date}` : e.id,
+      series: e,
+    })),
+  );
+}
+
+// An event's first date, to show it after saving.
+const firstShown = (e: CalendarEvent): Shown | null => expand([e], e.start.slice(0, 10), addDays(e.start, 800))[0] ?? null;
+
+// suggestion: the form is adding an event the bot found. detach: changing one date of a repeating event.
+type FormState = { event: CalendarEvent | null; initialDate?: string; suggestion?: Suggestion; detach?: Shown } | null;
 
 type Page = 'calendar' | 'contact';
 const CONTACT_HASH = '#/contact';
 const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'contact' : 'calendar');
+
+// A calendar Date as YYYY-MM-DD in local time (FullCalendar gives local midnights).
+const toDateString = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 function App() {
   const admin = useAdmin();
@@ -53,9 +79,14 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState(ALL);
-  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<Shown | null>(null);
   // Current calendar view, so the list and week views can be sized to match the month grid.
   const [viewType, setViewType] = useState('dayGridMonth');
+  // Dates the calendar shows (YYYY-MM-DD, end exclusive), so repeating events are expanded only there.
+  const [range, setRange] = useState(() => {
+    const today = seattleToday();
+    return { from: addDays(today.slice(0, 8) + '01', -7), to: addDays(today.slice(0, 8) + '01', 45) };
+  });
   const isListView = viewType.startsWith('list');
   // Shape of the popup image, remembered per image name (so a new event starts fresh).
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
@@ -158,8 +189,9 @@ function App() {
   // If the selected category was renamed or deleted, fall back to all events.
   const activeCategory = categoryNames.includes(selectedCategory) ? selectedCategory : ALL;
 
-  const filteredEvents = events.filter(
-    (event) => activeCategory === ALL || normalizeCategory(event.category) === activeCategory,
+  const filteredEvents = useMemo(
+    () => events.filter((event) => activeCategory === ALL || normalizeCategory(event.category) === activeCategory),
+    [events, activeCategory],
   );
 
   // After an admin edits categories, events may have been renamed/moved too, so reload both.
@@ -180,13 +212,17 @@ function App() {
   const locationOf = (event: CalendarEvent) =>
     event.location ? locations.find((l) => sameLocation(l.name, event.location)) : undefined;
 
-  const upcomingEvents = [...filteredEvents]
+  // Repeating events appear once per date. A week before the range catches overnight/multi-day events.
+  const shownEvents = useMemo(() => expand(filteredEvents, addDays(range.from, -7), range.to), [filteredEvents, range]);
+
+  const today = seattleToday();
+  const upcomingEvents = expand(filteredEvents, addDays(today, -1), addDays(today, 400))
     .filter((event) => new Date(event.end ?? event.start) >= new Date())
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
     .slice(0, 5);
 
   function handleEventClick(info: EventClickInfo) {
-    const event = events.find((item) => item.id === info.event.id);
+    const event = shownEvents.find((item) => item.key === info.event.id);
     if (event) setSelectedEvent(event);
   }
 
@@ -206,6 +242,8 @@ function App() {
       start: s.start,
       end: s.end,
       color: category?.color ?? '#ffffff',
+      recurrence: s.recurrence ?? '',
+      excludedDates: [],
     };
   }
 
@@ -219,6 +257,18 @@ function App() {
       setReviewing(true); // back to the list for the next one
       return;
     }
+    const detach = form?.detach;
+    if (detach) {
+      const result = await eventsApi.detachDate(detach.series.id, detach.date, data, token);
+      setEvents((current) => [
+        ...current.filter((e) => e.id !== detach.series.id),
+        ...(result.series ? [result.series] : []),
+        result.event,
+      ]);
+      setForm(null);
+      setSelectedEvent(firstShown(result.event));
+      return;
+    }
     const editing = form?.event;
     const saved = editing
       ? await eventsApi.update(editing.id, data, token)
@@ -228,18 +278,34 @@ function App() {
       editing ? current.map((e) => (e.id === saved.id ? saved : e)) : [...current, saved],
     );
     setForm(null);
-    setSelectedEvent(saved);
+    setSelectedEvent(firstShown(saved));
   }
 
-  async function handleDelete(event: CalendarEvent) {
-    if (!window.confirm(`Delete "${event.title}"? This can't be undone.`)) return;
+  async function handleDelete(event: Shown) {
+    const question = event.series.recurrence
+      ? `Delete "${event.title}" and all its dates? This can't be undone. (To drop just ${formatDay(event.date)}, use "Skip this date".)`
+      : `Delete "${event.title}"? This can't be undone.`;
+    if (!window.confirm(question)) return;
     setActionError(null);
     try {
-      await eventsApi.remove(event.id, await admin.getAccessToken());
-      setEvents((current) => current.filter((e) => e.id !== event.id));
+      await eventsApi.remove(event.series.id, await admin.getAccessToken());
+      setEvents((current) => current.filter((e) => e.id !== event.series.id));
       setSelectedEvent(null);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Delete failed.');
+    }
+  }
+
+  // Repeating event: leave out the date that's open in the popup.
+  async function handleSkip(event: Shown) {
+    if (!window.confirm(`Skip "${event.title}" on ${formatDay(event.date)}? The other dates stay. You can bring it back in "Edit all dates".`)) return;
+    setActionError(null);
+    try {
+      const updated = await eventsApi.skipDate(event.series.id, event.date, await admin.getAccessToken());
+      setEvents((current) => current.map((e) => (e.id === updated.id ? updated : e)));
+      setSelectedEvent(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Couldn't skip that date.");
     }
   }
 
@@ -392,11 +458,11 @@ function App() {
                     }}
                     // Week view runs Monday to Sunday; the month grid keeps Sunday first.
                     firstDay={viewType === 'dayGridWeek' ? 1 : 0}
-                    events={filteredEvents.map((e) => {
+                    events={shownEvents.map((e) => {
                       const colors = eventColors(e);
                       const category = categoryByName.get(normalizeCategory(e.category));
                       return {
-                        id: e.id,
+                        id: e.key,
                         title: e.title,
                         start: e.start,
                         end: e.end ?? undefined,
@@ -431,7 +497,12 @@ function App() {
                     dayHeaderClass="cal-dayhead"
                     dayCellClass="cal-day"
                     height={isListView ? '100%' : 'auto'}
-                    datesSet={(info) => setViewType(info.view.type)}
+                    datesSet={(info) => {
+                      setViewType(info.view.type);
+                      const from = toDateString(info.start);
+                      const to = toDateString(info.end);
+                      setRange((current) => (current.from === from && current.to === to ? current : { from, to }));
+                    }}
                     dayMaxEvents={3}
                     weekends={true}
                     fixedWeekCount={false}
@@ -455,7 +526,7 @@ function App() {
                 {upcomingEvents.map((event) => (
                   <button
                     className="upcoming-event"
-                    key={event.id}
+                    key={event.key}
                     onClick={() => setSelectedEvent(event)}
                   >
                     <span className="date-stub">
@@ -550,6 +621,13 @@ function App() {
                 </span>
               </div>
 
+              {selectedEvent.series.recurrence && (
+                <div className="event-detail">
+                  <strong>Repeats</strong>
+                  <span>{describeRecurrence(selectedEvent.series.recurrence, selectedEvent.series.start)}</span>
+                </div>
+              )}
+
               {selectedEvent.location && (
                 <div className="event-detail">
                   <strong>Location</strong>
@@ -568,16 +646,33 @@ function App() {
                 </div>
               )}
 
-              {admin.isAdmin && (
+              {admin.isAdmin && !selectedEvent.series.recurrence && (
                 <div className="form-actions">
                   <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
                     Delete
                   </button>
                   <button
                     className="primary-button"
-                    onClick={() => setForm({ event: selectedEvent })}
+                    onClick={() => setForm({ event: selectedEvent.series })}
                   >
                     Edit event
+                  </button>
+                </div>
+              )}
+
+              {admin.isAdmin && selectedEvent.series.recurrence && (
+                <div className="form-actions series-actions">
+                  <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
+                    Delete all dates
+                  </button>
+                  <button className="secondary-button" onClick={() => void handleSkip(selectedEvent)}>
+                    Skip this date
+                  </button>
+                  <button className="secondary-button" onClick={() => setForm({ event: null, detach: selectedEvent })}>
+                    Change this date only
+                  </button>
+                  <button className="primary-button" onClick={() => setForm({ event: selectedEvent.series })}>
+                    Edit all dates
                   </button>
                 </div>
               )}
@@ -647,10 +742,24 @@ function App() {
         <div className="modal-backdrop">
           <div className="event-modal wide">
             <EventForm
-              key={form.suggestion?.id ?? form.event?.id ?? 'new'}
+              key={form.suggestion?.id ?? form.detach?.key ?? form.event?.id ?? 'new'}
               event={form.event}
-              draft={form.suggestion ? draftFrom(form.suggestion) : undefined}
-              heading={form.suggestion ? 'Add found event' : undefined}
+              draft={
+                form.suggestion
+                  ? draftFrom(form.suggestion)
+                  : form.detach
+                    ? { ...form.detach, recurrence: '', excludedDates: [] }
+                    : undefined
+              }
+              heading={
+                form.suggestion
+                  ? 'Add found event'
+                  : form.detach
+                    ? `Change ${formatDay(form.detach.date)} only`
+                    : undefined
+              }
+              allowRepeat={!form.detach}
+              submitLabel={form.detach ? 'Save this date' : undefined}
               initialDate={form.initialDate}
               categories={categories}
               locations={locations}

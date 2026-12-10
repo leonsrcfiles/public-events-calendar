@@ -22,7 +22,8 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         var query = db.Events.AsNoTracking();
         if (from is not null)
         {
-            query = query.Where(e => (e.End ?? e.Start) >= from);
+            // Repeating events are always sent: their later dates are worked out by the client.
+            query = query.Where(e => e.Recurrence != "" || (e.End ?? e.Start) >= from);
         }
         if (to is not null)
         {
@@ -94,6 +95,69 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         return Ok(EventResponse.From(e));
     }
 
+    // Repeating event: leave one date out ("not this week").
+    [HttpPost("{id:guid}/skip")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public async Task<ActionResult<EventResponse>> Skip(Guid id, OccurrenceRequest request, CancellationToken ct)
+    {
+        var e = await db.Events.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (e is null) return NotFound();
+        if (FindDate(e, request.Date) is not { } date) return NotADate();
+
+        if (!SkipDate(e, date))
+        {
+            ModelState.AddModelError(nameof(request.Date), "That's the only date left. Delete the event instead.");
+            return ValidationProblem(ModelState);
+        }
+        e.UpdatedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Event {EventId}: {Date} skipped by {User}", e.Id, date, CurrentUser());
+
+        return Ok(EventResponse.From(e));
+    }
+
+    // Repeating event: change one date on its own. The series skips that date and a one-off event with the
+    // admin's changes takes its place.
+    [HttpPost("{id:guid}/dates/{date}")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public async Task<ActionResult<DetachResponse>> Detach(Guid id, string date, EventRequest request, CancellationToken ct)
+    {
+        var series = await db.Events.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (series is null) return NotFound();
+        if (FindDate(series, date) is not { } day) return NotADate();
+
+        var now = DateTime.UtcNow;
+        var e = new CalendarEvent { Id = Guid.NewGuid(), Title = string.Empty, CreatedUtc = now, UpdatedUtc = now };
+        request.Recurrence = null;
+        request.ExcludedDates = null;
+        request.ApplyTo(e);
+        if (!await IsAllowedCategory(e.Category, series.Category, ct))
+        {
+            return CategoryNotListed(e.Category);
+        }
+        if (!ImageExists(e.Image))
+        {
+            return ImageMissing();
+        }
+
+        var removed = !SkipDate(series, day);
+        if (removed)
+        {
+            // It was the series' last date: the one-off simply replaces it.
+            db.Events.Remove(series);
+        }
+        else
+        {
+            series.UpdatedUtc = now;
+        }
+        db.Events.Add(e);
+        await db.SaveChangesAsync(ct);
+        if (removed) await DeleteImageIfUnused(series.Image, ct);
+        logger.LogInformation("Event {EventId}: {Date} changed on its own as {NewId} by {User}", id, day, e.Id, CurrentUser());
+
+        return Ok(new DetachResponse(removed ? null : EventResponse.From(series), EventResponse.From(e)));
+    }
+
     [HttpDelete("{id:guid}")]
     [Authorize(Policy = AuthPolicies.Admin)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
@@ -121,6 +185,46 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
     {
         ModelState.AddModelError("Category", $"{category} isn't in the category list. Add it under Categories first.");
         return ValidationProblem(ModelState);
+    }
+
+    // The date, if it's one of this repeating event's dates.
+    private static DateOnly? FindDate(CalendarEvent e, string? value)
+    {
+        if (e.Recurrence.Length == 0 || !Series.TryParseDate(value, out var date)) return null;
+        return Series.Occurrences(e.Start, e.End, e.Recurrence, e.ExcludedDates, date, date).Any() ? date : null;
+    }
+
+    private ActionResult NotADate()
+    {
+        ModelState.AddModelError("Date", "That isn't one of this event's dates.");
+        return ValidationProblem(ModelState);
+    }
+
+    // Leaves a date out of a series. Skipping the first date moves the start on to the next one.
+    // Returns false when it's the series' last date (nothing is changed then).
+    private static bool SkipDate(CalendarEvent e, DateOnly date)
+    {
+        var skipped = Series.ParseDates(e.ExcludedDates);
+        skipped.Add(date);
+        var text = Series.FormatDates(skipped);
+
+        if (date == DateOnly.FromDateTime(e.Start))
+        {
+            var start = e.Start;
+            var end = e.End;
+            var rule = e.Recurrence;
+            if (!Series.TryMoveTo(date, ref start, ref end, ref rule, text)) return false;
+            var first = DateOnly.FromDateTime(start);
+            e.Start = start;
+            e.End = end;
+            e.Recurrence = rule;
+            e.ExcludedDates = Series.FormatDates(skipped.Where(d => d > first));
+            return true;
+        }
+
+        // A later date: the first date is still there, so something is always left.
+        e.ExcludedDates = text;
+        return true;
     }
 
     private bool ImageExists(string image) => image.Length == 0 || images.Exists(image);

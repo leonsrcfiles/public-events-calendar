@@ -19,6 +19,19 @@ Events get there two ways:
 Both skip events that are already on the calendar or waiting for review (same day, similar title). The daily check
 also skips events you dismissed before.
 
+## Categories from keywords
+
+Under **Categories**, each category has a **Keywords** box, for example `drag, drag king, drag queen, queens` for DRAG.
+When the bot finds an event, it looks for those words in the event's title and description:
+
+- Matching is by whole word or phrase, in any capitalization. `art` matches "ART walk" but not "party", and
+  `trans` doesn't match "transmission". Add plurals and other variations yourself.
+- An event has one category, so the **first matching category in the Categories list order** wins.
+  Any other matches are listed in the event's notes in To review ("Keywords also match: …").
+- With no keyword match, a Kremwerk-style page leaves the category blank. A pasted post keeps the category Claude picked, if any.
+- Added keywords after events were found? The next check (or **Check now**) gives waiting events that have no
+  category one from the keywords.
+
 ## Starting events pages
 
 To start, only **KREMWERK** has one (https://www.kremwerk.com/upcoming), filled in automatically as a test.

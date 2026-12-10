@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
-using Events.Api.Data;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace Events.Api.Services.Bot;
@@ -14,16 +13,12 @@ public static partial class SquarespaceEvents
 {
     private const int MaxDescription = 600;
 
-    // Squarespace genre tags that mean a dance night, mapped to the calendar's DANCE category when it exists.
-    private static readonly string[] DanceWords =
-        ["techno", "house", "ukg", "garage", "dnb", "drum", "bass", "disco", "dance", "electronic", "trance", "edm", "club", "dj"];
-
     /// <summary>True when the page has a Squarespace events list with upcoming events.</summary>
     public static bool LooksLikeEventList(string html) =>
         html.Contains("eventlist-event--upcoming", StringComparison.Ordinal);
 
-    /// <param name="categories">The calendar's category names, to map the site's tags onto.</param>
-    public static List<FoundEvent> Parse(string html, Uri baseUri, IReadOnlyList<string> categories)
+    // Categories come from the calendar's category keywords (SuggestionBuilder), not from the site's tags.
+    public static List<FoundEvent> Parse(string html, Uri baseUri)
     {
         var doc = new HtmlParser().ParseDocument(html);
         var found = new List<FoundEvent>();
@@ -54,7 +49,7 @@ public static partial class SquarespaceEvents
                 Start: start,
                 End: end,
                 TimeStated: timeStated,
-                Category: PickCategory(tags, categories),
+                Category: string.Empty,
                 Description: description,
                 ImageNumber: 0,
                 Confidence: "high",
@@ -110,19 +105,6 @@ public static partial class SquarespaceEvents
 
     private static DateTime ToSeattle(DateTime utc) =>
         DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Seattle.Zone), DateTimeKind.Unspecified);
-
-    // A listed category whose name matches a site tag; else DANCE (if listed) for music-genre tags; else none.
-    private static string PickCategory(List<string> tags, IReadOnlyList<string> categories)
-    {
-        foreach (var tag in tags)
-        {
-            var name = EventLimits.NormalizeCategory(tag);
-            if (categories.Contains(name)) return name;
-        }
-        var dance = categories.FirstOrDefault(c => c == "DANCE");
-        if (dance is not null && tags.Any(t => DanceWords.Any(w => t.Contains(w, StringComparison.OrdinalIgnoreCase)))) return dance;
-        return string.Empty;
-    }
 
     private static string Description(IElement article)
     {

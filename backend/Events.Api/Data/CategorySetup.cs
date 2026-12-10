@@ -28,6 +28,7 @@ public static class CategorySetup
         EnsureEventImageColumn(db);
         var tableCreated = EnsureTable(db);
         EnsureGradientColumn(db);
+        EnsureKeywordsColumn(db);
 
         // Seed only when the table is new, so deleting every category doesn't bring the defaults back.
         if ((databaseCreated || tableCreated) && !db.Categories.Any())
@@ -87,6 +88,22 @@ public static class CategorySetup
         }
 
         db.Database.ExecuteSqlRaw("""ALTER TABLE "Events" ADD COLUMN "Image" TEXT NOT NULL DEFAULT ''""");
+    }
+
+    // Categories tables made before the event bot's keywords existed have no Keywords column: add it.
+    private static void EnsureKeywordsColumn(EventsDbContext db)
+    {
+        if (!db.Database.IsSqlite()) return;
+
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Categories') WHERE name = 'Keywords'";
+            if (Convert.ToInt64(cmd.ExecuteScalar()) > 0) return;
+        }
+
+        db.Database.ExecuteSqlRaw("ALTER TABLE \"Categories\" ADD COLUMN \"Keywords\" TEXT NOT NULL DEFAULT ''");
     }
 
     // Categories tables made before gradients existed have no GradientColor column: add it.

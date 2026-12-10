@@ -20,6 +20,8 @@ export type Suggestion = {
   confidence: string;
   /** What to double-check, or ''. */
   notes: string;
+  /** Repeat rule when it repeats (start is then the next date), or ''. */
+  recurrence: string;
 };
 
 export type BotRun = {

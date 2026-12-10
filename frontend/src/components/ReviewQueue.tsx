@@ -4,6 +4,7 @@ import type { Category } from '../api/categories';
 import { imageSrc } from '../api/events';
 import type { Location } from '../api/locations';
 import { categoryBackground, normalizeCategory, readableTextColor } from '../categories';
+import { describeRecurrence } from '../recurrence';
 import { PastePost } from './PastePost';
 
 type Props = {
@@ -189,6 +190,9 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
                 <div className="suggestion-body">
                   <strong className="suggestion-title">{s.title}</strong>
                   <span>{formatWhen(s)}</span>
+                  {s.recurrence && (
+                    <span className="suggestion-repeat">↻ {describeRecurrence(s.recurrence, s.start)}</span>
+                  )}
                   <span className="suggestion-meta">
                     {s.location}
                     {category && (

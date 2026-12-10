@@ -84,6 +84,12 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         try
         {
             await ExpirePastSuggestionsAsync(db, images, Seattle.Today, ct);
+            var recategorized = await SuggestionBuilder.ApplyKeywordsToPendingAsync(db, ct);
+            if (recategorized > 0)
+            {
+                await db.SaveChangesAsync(ct);
+                Note($"Category keywords gave {Plural(recategorized, "waiting event")} a category.");
+            }
 
             var builder = await SuggestionBuilder.CreateAsync(db, images, options.MaxDaysAhead, includeDismissed: true, ct);
             var locations = builder.Locations
@@ -129,13 +135,14 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 // Squarespace events list: read directly, every time (it's free; duplicates are skipped).
                 if (SquarespaceEvents.LooksLikeEventList(html))
                 {
-                    var listed = SquarespaceEvents.Parse(html, baseUri, builder.Categories);
+                    var listed = SquarespaceEvents.Parse(html, baseUri);
                     var direct = await builder.AddAsync(listed, [], location, location.EventsUrl, SuggestionBuilder.ListedSourceKey, ct,
                         (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                     run.PostsRead++;
                     run.EventsFound += direct.Added.Count;
                     return $"{Plural(listed.Count, "upcoming event")} on the page, {direct.Added.Count} new" +
-                           (direct.Duplicates > 0 ? $", {direct.Duplicates} already known." : ".");
+                           (direct.Duplicates > 0 ? $", {direct.Duplicates} already known" : "") +
+                           (direct.Merged > 0 ? $", {Plural(direct.Merged, "more date")} folded into repeating events." : ".");
                 }
 
                 if (!claude.IsConfigured)
@@ -222,20 +229,33 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
     }
 
     // Pending suggestions whose date has passed are of no use: mark them expired and free their images.
+    // A repeating one moves on to its next date instead, and only expires when it has none left.
     private async Task ExpirePastSuggestionsAsync(EventsDbContext db, EventImages images, DateOnly today, CancellationToken ct)
     {
         var cutoff = today.ToDateTime(TimeOnly.MinValue);
-        var past = await db.EventSuggestions
+        var candidates = await db.EventSuggestions
             .Where(s => s.Status == SuggestionStatus.Pending && (s.End ?? s.Start) < cutoff)
             .ToListAsync(ct);
-        if (past.Count == 0) return;
+        if (candidates.Count == 0) return;
 
-        foreach (var s in past)
+        var past = new List<EventSuggestion>();
+        foreach (var s in candidates)
         {
+            if (s.Recurrence.Length > 0)
+            {
+                var (start, end, rule) = (s.Start, s.End, s.Recurrence);
+                if (Series.TryMoveTo(today, ref start, ref end, ref rule))
+                {
+                    (s.Start, s.End, s.Recurrence) = (start, end, rule);
+                    continue;
+                }
+            }
             s.Status = SuggestionStatus.Expired;
             s.ReviewedUtc = DateTime.UtcNow;
+            past.Add(s);
         }
         await db.SaveChangesAsync(ct);
+        if (past.Count == 0) return;
         foreach (var image in past.Select(s => s.Image).Distinct())
         {
             await ImageCleanup.DeleteIfUnusedAsync(db, images, image, logger, ct);

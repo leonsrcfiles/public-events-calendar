@@ -1753,3 +1753,124 @@ div.color-field {
   color: var(--ash);
   font-size: 12px;
 }
+
+/* Category keywords for the event bot: a wider panel, with the keywords box beside the name */
+.event-modal.wide:has(.categories-panel) {
+  max-width: 900px;
+}
+
+.category-row .row-keywords {
+  flex: 2;
+  min-width: 0;
+  padding: 7px 10px;
+}
+
+@media (max-width: 700px) {
+  .categories-panel .category-row {
+    flex-wrap: wrap;
+  }
+
+  .category-row .row-keywords {
+    flex: 1 1 100%;
+    order: 10;
+  }
+}
+
+/* ───────────── Repeating events ───────────── */
+
+.repeat-field {
+  border: 1px solid var(--line);
+  margin: 0 0 16px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.repeat-field legend {
+  padding: 0 6px;
+}
+
+.repeat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Inline "every [2] weeks" / "[10] times": not the stacked label style of the other fields. */
+.event-form .repeat-field label.repeat-inline {
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 400;
+}
+
+.event-form .repeat-inline input {
+  width: 70px;
+}
+
+.weekday-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.weekday-button {
+  min-width: 46px;
+  padding: 7px 8px;
+  background: transparent;
+  color: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.weekday-button.active {
+  background: var(--white);
+  color: var(--ink);
+  border-color: var(--white);
+}
+
+.skipped-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.skipped-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border: 1px dashed var(--line);
+  font-size: 12px;
+  text-decoration: line-through;
+}
+
+.skipped-date button {
+  background: transparent;
+  border: 0;
+  color: var(--paper);
+  padding: 0 4px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.series-actions {
+  flex-wrap: wrap;
+}
+
+.series-actions button {
+  margin-top: 0;
+}
+
+.suggestion-repeat {
+  font-size: 12px;
+  color: var(--smoke);
+}

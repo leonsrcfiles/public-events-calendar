@@ -15,6 +15,13 @@ public class CalendarEvent
     public DateTime Start { get; set; }
     public DateTime? End { get; set; }
 
+    // How the event repeats (see Services/Recurrence.cs), e.g. FREQ=WEEKLY;BYDAY=TH, or empty for a one-off.
+    // Start/End are then the first date's times.
+    public string Recurrence { get; set; } = string.Empty;
+
+    // Dates a repeating event skips, as "2026-12-25,2027-01-01".
+    public string ExcludedDates { get; set; } = string.Empty;
+
     // Hex color such as #2563eb
     public string Color { get; set; } = "#2563eb";
 

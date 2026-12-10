@@ -2,6 +2,7 @@ using Events.Api.Auth;
 using Events.Api.Contracts;
 using Events.Api.Data;
 using Events.Api.Models;
+using Events.Api.Services.Bot;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +41,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
             Color = request.Color.ToLowerInvariant(),
             GradientColor = request.NormalizedGradientColor,
             SortOrder = nextOrder,
+            Keywords = request.NormalizedKeywords,
         };
         db.Categories.Add(category);
         await db.SaveChangesAsync(ct);
@@ -76,6 +78,8 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         category.Name = name;
         category.Color = color;
         category.GradientColor = request.NormalizedGradientColor;
+        // Older clients don't send keywords: keep the ones already saved.
+        if (request.Keywords is not null) category.Keywords = request.NormalizedKeywords;
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Category {OldName} updated to {Name} by {User}", oldName, name, CurrentUser());
 
@@ -120,7 +124,13 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
             if (source is null || e.Color == source.Color) e.Color = target.Color;
             e.UpdatedUtc = DateTime.UtcNow;
         }
-        if (source is not null) db.Categories.Remove(source);
+        if (source is not null)
+        {
+            // The merged category's keywords now find events for the target.
+            var keywords = CategoryKeywords.Normalize($"{target.Keywords}, {source.Keywords}");
+            if (keywords.Length <= CategoryKeywords.MaxLength) target.Keywords = keywords;
+            db.Categories.Remove(source);
+        }
 
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Category {From} merged into {Into} ({Count} events) by {User}",

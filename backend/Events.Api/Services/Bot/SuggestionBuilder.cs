@@ -50,7 +50,8 @@ public sealed partial record KnownEvent(string Title, DateTime Start, string Loc
 }
 
 /// <summary>What happened to the events Claude found in one page or pasted post.</summary>
-public record AddResult(List<EventSuggestion> Added, int Duplicates, int OutOfRange);
+/// <param name="Merged">Dates folded into a repeating suggestion (see RepeatFinder), beyond its first date.</param>
+public record AddResult(List<EventSuggestion> Added, int Duplicates, int OutOfRange, int Merged = 0);
 
 // Turns events Claude found into pending suggestions: skips past/far-off events and duplicates, picks the
 // location and category, saves flyers. Used by the daily/manual check and by "Paste a post".
@@ -60,17 +61,26 @@ public class SuggestionBuilder
     /// <summary>SourceKey of suggestions read from a venue's events list, where SourceUrl is the event's own page.</summary>
     public const string ListedSourceKey = "squarespace";
 
+    /// <summary>
+    /// SourceKey of a repeating suggestion made from several dates of a venue's list. Its SourceUrl is only the first
+    /// date's page, so it must not be used to spot duplicates (its dates are matched by title instead).
+    /// </summary>
+    public const string ListedRepeatSourceKey = "squarespace-repeat";
+
     private readonly EventsDbContext db;
     private readonly EventImages images;
     private readonly List<KnownEvent> known;
     private readonly int maxDaysAhead;
 
-    private SuggestionBuilder(EventsDbContext db, EventImages images, List<string> categories, List<Location> locations,
+    private readonly KeywordMatcher keywords;
+
+    private SuggestionBuilder(EventsDbContext db, EventImages images, List<Category> categories, List<Location> locations,
         List<KnownEvent> known, DateOnly today, int maxDaysAhead)
     {
         this.db = db;
         this.images = images;
-        Categories = categories;
+        Categories = categories.Select(c => c.Name).ToList();
+        keywords = new KeywordMatcher(categories.Select(c => (c.Name, c.Keywords)));
         Locations = locations;
         this.known = known;
         Today = today;
@@ -88,22 +98,35 @@ public class SuggestionBuilder
         var today = Seattle.Today;
         var from = today.AddDays(-1).ToDateTime(TimeOnly.MinValue);
 
-        var events = await db.Events.AsNoTracking().Where(e => e.Start >= from)
-            .Select(e => new { e.Title, e.Start, e.Location, Link = "" }).ToListAsync(ct);
+        // Repeating events and suggestions count once for each of their dates.
+        var events = await db.Events.AsNoTracking().Where(e => e.Start >= from || e.Recurrence != "")
+            .Select(e => new { e.Title, e.Start, e.End, e.Location, e.Recurrence, Link = "" }).ToListAsync(ct);
         // Only suggestions from a venue's events list carry the event's own page; for others SourceUrl is the
         // whole events page (or empty), which says nothing about which event it was.
         var suggestions = await db.EventSuggestions.AsNoTracking()
-            .Where(s => s.Start >= from && (s.Status == SuggestionStatus.Pending || s.Status == SuggestionStatus.Approved
-                                            || (includeDismissed && s.Status == SuggestionStatus.Dismissed)))
-            .Select(s => new { s.Title, s.Start, s.Location, Link = s.SourceKey == ListedSourceKey ? s.SourceUrl : "" })
+            .Where(s => (s.Start >= from || s.Recurrence != "")
+                        && (s.Status == SuggestionStatus.Pending || s.Status == SuggestionStatus.Approved
+                            || (includeDismissed && s.Status == SuggestionStatus.Dismissed)))
+            .Select(s => new { s.Title, s.Start, s.End, s.Location, s.Recurrence, Link = s.SourceKey == ListedSourceKey ? s.SourceUrl : "" })
             .ToListAsync(ct);
+
+        // Skipped dates of a repeating event count as known too, so the bot doesn't bring back a date the admin took out.
+        var known = new List<KnownEvent>();
+        foreach (var x in events.Concat(suggestions))
+        {
+            foreach (var (start, _) in Series.Occurrences(x.Start, x.End, x.Recurrence, string.Empty,
+                         today.AddDays(-1), today.AddDays(maxDaysAhead + 7)))
+            {
+                known.Add(new KnownEvent(x.Title, start, x.Location, x.Link));
+            }
+        }
 
         return new SuggestionBuilder(
             db,
             images,
-            await db.Categories.AsNoTracking().OrderBy(c => c.SortOrder).Select(c => c.Name).ToListAsync(ct),
+            await db.Categories.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToListAsync(ct),
             await db.Locations.AsNoTracking().OrderBy(l => l.Name).ToListAsync(ct),
-            events.Concat(suggestions).Select(x => new KnownEvent(x.Title, x.Start, x.Location, x.Link)).ToList(),
+            known,
             today,
             maxDaysAhead);
     }
@@ -119,24 +142,50 @@ public class SuggestionBuilder
         int duplicates = 0, outOfRange = 0;
         var savedImages = new Dictionary<int, string>();
         var downloaded = new Dictionary<string, string>();
+        var lastDay = Today.AddDays(maxDaysAhead);
 
-        foreach (var f in events)
+        // First skip past and far-off dates, and events already on the calendar or already suggested.
+        var fresh = new List<Candidate>();
+        foreach (var found in events)
         {
+            var f = found;
+            if (f.Recurrence.Length > 0)
+            {
+                // A repeating event is suggested from its next date on.
+                var (start, end, rule) = (f.Start, f.End, f.Recurrence);
+                f = Series.TryMoveTo(Today, ref start, ref end, ref rule)
+                    ? f with { Start = start, End = end, Recurrence = rule }
+                    : f with { Recurrence = string.Empty };
+            }
+
             var date = DateOnly.FromDateTime(f.Start);
-            if (date < Today || date > Today.AddDays(maxDaysAhead))
+            if (date < Today || date > lastDay)
             {
                 outOfRange++;
                 continue;
             }
 
             var (locationId, locationName) = PickLocation(location, f.Venue);
-            if (known.Any(k => k.LooksLike(f.Title, f.Start, locationName, f.Link)))
+            if (IsKnown(f, locationName, lastDay))
             {
                 duplicates++;
                 continue;
             }
+            fresh.Add(new Candidate(f, locationId, locationName));
+        }
 
-            var category = EventLimits.NormalizeCategory(f.Category);
+        // An event listed on several dates in a steady pattern becomes one repeating suggestion.
+        var candidates = RepeatFinder.Combine(fresh, out var merged);
+
+        foreach (var c in candidates)
+        {
+            var f = c.Event;
+            var (locationId, locationName) = (c.LocationId, c.LocationName);
+
+            // Category keywords decide. Events hold one category, so the first match (in filter-bar order) wins.
+            // With no keyword match, keep the category Claude picked (pasted posts, non-Squarespace pages), if listed.
+            var matches = keywords.Match(f.Title, f.Description);
+            var category = matches.Count > 0 ? matches[0] : EventLimits.NormalizeCategory(f.Category);
             if (!Categories.Contains(category)) category = string.Empty;
 
             var image = string.Empty;
@@ -161,11 +210,16 @@ public class SuggestionBuilder
             }
 
             var notes = f.Notes;
+            if (matches.Count > 1)
+            {
+                notes = string.Join(' ', new[] { notes, $"Keywords also match: {string.Join(", ", matches.Skip(1))}." }.Where(n => n.Length > 0));
+            }
             if (!f.TimeStated && !notes.Contains("time", StringComparison.OrdinalIgnoreCase))
             {
                 notes = string.Join(' ', new[] { "Time not stated.", notes }.Where(n => n.Length > 0));
             }
 
+            var link = c.Combined ? c.PageLink : f.Link;
             var suggestion = new EventSuggestion
             {
                 Id = Guid.NewGuid(),
@@ -177,19 +231,51 @@ public class SuggestionBuilder
                 Image = image,
                 Start = f.Start,
                 End = f.End,
-                SourceUrl = Cut(f.Link.Length > 0 ? f.Link : sourceUrl, EventLimits.UrlMax),
-                SourceKey = Cut(sourceKey, 200),
+                Recurrence = f.Recurrence,
+                SourceUrl = Cut(link.Length > 0 ? link : sourceUrl, EventLimits.UrlMax),
+                SourceKey = Cut(c.Combined && sourceKey == ListedSourceKey ? ListedRepeatSourceKey : sourceKey, 200),
                 Confidence = Cut(f.Confidence, 20),
                 Notes = Cut(notes, 1000),
                 Status = SuggestionStatus.Pending,
                 CreatedUtc = DateTime.UtcNow,
             };
             db.EventSuggestions.Add(suggestion);
-            known.Add(new KnownEvent(suggestion.Title, suggestion.Start, suggestion.Location, f.Link));
+            foreach (var (start, _) in Series.Occurrences(f.Start, f.End, f.Recurrence, string.Empty, Today, lastDay.AddDays(7)))
+            {
+                known.Add(new KnownEvent(suggestion.Title, start, suggestion.Location, f.Link));
+            }
             added.Add(suggestion);
         }
 
-        return new AddResult(added, duplicates, outOfRange);
+        return new AddResult(added, duplicates, outOfRange, merged);
+    }
+
+    // Already on the calendar or suggested. A repeating event counts as known when its next few dates all are.
+    private bool IsKnown(FoundEvent f, string locationName, DateOnly lastDay)
+    {
+        if (f.Recurrence.Length == 0) return known.Any(k => k.LooksLike(f.Title, f.Start, locationName, f.Link));
+
+        var dates = Series.Occurrences(f.Start, f.End, f.Recurrence, string.Empty, Today, lastDay).Take(3).ToList();
+        return dates.Count > 0 && dates.All(d => known.Any(k => k.LooksLike(f.Title, d.Start, locationName, string.Empty)));
+    }
+
+    /// <summary>
+    /// Gives waiting suggestions that have no category one from the category keywords, so keywords added after a
+    /// check still apply. Returns how many changed; the caller saves.
+    /// </summary>
+    public static async Task<int> ApplyKeywordsToPendingAsync(EventsDbContext db, CancellationToken ct)
+    {
+        var categories = await db.Categories.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToListAsync(ct);
+        var matcher = new KeywordMatcher(categories.Select(c => (c.Name, c.Keywords)));
+        var changed = 0;
+        foreach (var s in await db.EventSuggestions.Where(s => s.Status == SuggestionStatus.Pending && s.Category == "").ToListAsync(ct))
+        {
+            var matches = matcher.Match(s.Title, s.Description);
+            if (matches.Count == 0) continue;
+            s.Category = matches[0];
+            changed++;
+        }
+        return changed;
     }
 
     // The given location; otherwise the listed location matching the venue Claude read; otherwise the venue as written.

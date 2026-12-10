@@ -12,9 +12,16 @@ export type CalendarEvent = {
   start: string;
   end: string | null;
   color: string;
+  /** How it repeats (see src/recurrence.ts), e.g. FREQ=WEEKLY;BYDAY=TH, or '' for a one-off. start/end are then the first date's. */
+  recurrence: string;
+  /** Dates a repeating event skips, YYYY-MM-DD. */
+  excludedDates: string[];
 };
 
 export type EventInputData = Omit<CalendarEvent, 'id'>;
+
+/** After changing one date of a repeating event: the series (null if that was its last date) and the new one-off. */
+export type DetachResult = { series: CalendarEvent | null; event: CalendarEvent };
 
 export const eventsApi = {
   list: () => request<CalendarEvent[]>('/api/events'),
@@ -28,6 +35,20 @@ export const eventsApi = {
     ),
   remove: (id: string, token: string) =>
     request<void>(`/api/events/${encodeURIComponent(id)}`, { method: 'DELETE' }, token),
+  /** Repeating event: leave out one date (YYYY-MM-DD). Returns the updated series. */
+  skipDate: (id: string, date: string, token: string) =>
+    request<CalendarEvent>(
+      `/api/events/${encodeURIComponent(id)}/skip`,
+      { method: 'POST', body: JSON.stringify({ date }) },
+      token,
+    ),
+  /** Repeating event: change one date on its own (it becomes a separate event). */
+  detachDate: (id: string, date: string, data: EventInputData, token: string) =>
+    request<DetachResult>(
+      `/api/events/${encodeURIComponent(id)}/dates/${encodeURIComponent(date)}`,
+      { method: 'POST', body: JSON.stringify(data) },
+      token,
+    ),
 };
 
 /** Largest image the API accepts (matches EventImages.MaxBytes). */

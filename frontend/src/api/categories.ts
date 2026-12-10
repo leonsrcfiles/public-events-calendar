@@ -8,9 +8,22 @@ export type Category = {
   /** Second color for a gradient (from `color` to this), or null for a single color. */
   gradientColor: string | null;
   sortOrder: number;
+  /** Words the event bot looks for in found events, lowercase and comma-separated: "drag, drag king". */
+  keywords: string;
 };
 
-export type CategoryInput = { name: string; color: string; gradientColor: string | null };
+export type CategoryInput = { name: string; color: string; gradientColor: string | null; keywords: string };
+
+/** Same rule as the API: lowercase, trimmed, single spaces, no repeats, joined with ", ". */
+export const normalizeKeywords = (keywords: string) =>
+  [
+    ...new Set(
+      keywords
+        .split(/[,;\n\r]/)
+        .map((k) => k.trim().toLowerCase().split(/\s+/).filter(Boolean).join(' '))
+        .filter(Boolean),
+    ),
+  ].join(', ');
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 

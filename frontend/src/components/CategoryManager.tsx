@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { categoriesApi, type Category } from '../api/categories';
+import { categoriesApi, normalizeKeywords, type Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
 import { categoryBackground, normalizeCategory, readableTextColor } from '../categories';
 
@@ -12,7 +12,7 @@ type Props = {
   onClose: () => void;
 };
 
-type Draft = { name: string; color: string; gradientColor: string | null };
+type Draft = { name: string; color: string; gradientColor: string | null; keywords: string };
 
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
 
@@ -84,6 +84,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState('#ffffff');
   const [newGradient, setNewGradient] = useState<string | null>(null);
+  const [newKeywords, setNewKeywords] = useState('');
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,13 +127,14 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
   }
 
   const draftFor = (c: Category): Draft =>
-    drafts[c.id] ?? { name: c.name, color: c.color, gradientColor: c.gradientColor ?? null };
+    drafts[c.id] ?? { name: c.name, color: c.color, gradientColor: c.gradientColor ?? null, keywords: c.keywords ?? '' };
   const isDirty = (c: Category) => {
     const d = draftFor(c);
     return (
       normalizeCategory(d.name) !== c.name ||
       d.color.toLowerCase() !== c.color.toLowerCase() ||
-      (d.gradientColor?.toLowerCase() ?? null) !== (c.gradientColor?.toLowerCase() ?? null)
+      (d.gradientColor?.toLowerCase() ?? null) !== (c.gradientColor?.toLowerCase() ?? null) ||
+      normalizeKeywords(d.keywords) !== (c.keywords ?? '')
     );
   };
   const setDraft = (c: Category, patch: Partial<Draft>) =>
@@ -161,7 +163,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       return;
     }
 
-    const input = { name, color: draft.color, gradientColor: draft.gradientColor };
+    const input = { name, color: draft.color, gradientColor: draft.gradientColor, keywords: normalizeKeywords(draft.keywords) };
     if (await run((t) => categoriesApi.update(c.id, input, t))) clearDraft(c.id);
   }
 
@@ -184,10 +186,12 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
     e.preventDefault();
     const name = normalizeCategory(newName);
     if (!name) return;
-    if (await run((t) => categoriesApi.create({ name, color: newColor, gradientColor: newGradient }, t))) {
+    const input = { name, color: newColor, gradientColor: newGradient, keywords: normalizeKeywords(newKeywords) };
+    if (await run((t) => categoriesApi.create(input, t))) {
       setNewName('');
       setNewColor('#ffffff');
       setNewGradient(null);
+      setNewKeywords('');
     }
   }
 
@@ -201,11 +205,16 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
   }
 
   return (
-    <div className="category-manager event-form">
+    <div className="category-manager categories-panel event-form">
       <h2>Categories</h2>
       <p className="manager-hint">
         These show in the filter bar in this order, and color their events on the calendar. Press + next to a
         color to make it a gradient. Renaming a category renames it on its events too.
+      </p>
+      <p className="manager-hint">
+        Keywords: when the event bot finds an event, it gives it the first category (in this order) with one of its
+        keywords in the event’s title or description. Separate keywords with commas. They match whole words or
+        phrases, in any capitalization, so add variations yourself (“queen, queens”).
       </p>
 
       <ol className="category-list">
@@ -242,6 +251,15 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
                 aria-label="Category name"
               />
               <span className="row-count">{counts.get(c.name) ?? 0}</span>
+              <input
+                className="row-keywords"
+                value={draft.keywords}
+                onChange={(e) => setDraft(c, { keywords: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && dirty && void save(c)}
+                maxLength={1000}
+                placeholder="Keywords, separated by commas"
+                aria-label={`${c.name} keywords`}
+              />
               {dirty ? (
                 <>
                   <button type="button" className="row-button" onClick={() => void save(c)} disabled={busy}>
@@ -280,6 +298,14 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
           maxLength={50}
           aria-label="New category name"
         />
+        <input
+          className="row-keywords"
+          value={newKeywords}
+          onChange={(e) => setNewKeywords(e.target.value)}
+          placeholder="Keywords, separated by commas"
+          maxLength={1000}
+          aria-label="New category keywords"
+        />
         <button type="submit" className="row-button" disabled={busy || !normalizeCategory(newName)}>
           Add
         </button>
@@ -299,7 +325,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
               <button
                 type="button"
                 className="row-button"
-                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff', gradientColor: null }, t))}
+                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff', gradientColor: null, keywords: '' }, t))}
                 disabled={busy}
               >
                 Add to list

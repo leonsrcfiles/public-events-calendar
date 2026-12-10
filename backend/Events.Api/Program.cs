@@ -122,10 +122,15 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
     var created = db.Database.EnsureCreated();
+    // Columns first: the other setup steps read whole Events rows, which fails while a mapped column is missing.
+    RecurrenceSetup.Initialize(db);
     CategorySetup.Initialize(db, created);
     LocationSetup.Initialize(db, created);
     BotSetup.Initialize(db);
-    if (app.Environment.IsDevelopment())
+    // Again for EventSuggestions, in case BotSetup only just created that table on an older file.
+    RecurrenceSetup.Initialize(db);
+    // Sample events only for a brand-new local database, so clearing the calendar doesn't bring them back.
+    if (app.Environment.IsDevelopment() && created)
     {
         SeedData.Initialize(db);
     }
