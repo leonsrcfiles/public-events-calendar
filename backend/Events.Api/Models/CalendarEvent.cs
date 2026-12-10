@@ -8,6 +8,9 @@ public class CalendarEvent
     public string Location { get; set; } = string.Empty;
     public string Category { get; set; } = string.Empty;
 
+    // File name of an uploaded image or GIF (see Services/EventImages.cs), or empty.
+    public string Image { get; set; } = string.Empty;
+
     // Local Seattle wall-clock time (no UTC offset), e.g. 2026-12-09T19:00:00
     public DateTime Start { get; set; }
     public DateTime? End { get; set; }

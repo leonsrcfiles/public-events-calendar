@@ -1,5 +1,11 @@
-import { useState, type FormEvent } from 'react';
-import type { CalendarEvent, EventInputData } from '../api/events';
+import { useState, type ChangeEvent, type ClipboardEvent, type FormEvent } from 'react';
+import {
+  imageSrc,
+  imagesApi,
+  MAX_IMAGE_BYTES,
+  type CalendarEvent,
+  type EventInputData,
+} from '../api/events';
 import type { Category } from '../api/categories';
 import { categoryBackground, normalizeCategory } from '../categories';
 
@@ -10,6 +16,8 @@ type Props = {
   initialDate?: string;
   /** The managed category list, in display order. */
   categories: Category[];
+  /** Gets an admin access token (for image uploads). */
+  getAccessToken: () => Promise<string>;
   onSave: (data: EventInputData) => Promise<void>;
   onCancel: () => void;
 };
@@ -18,7 +26,7 @@ type Props = {
 const toInputValue = (value: string | null | undefined) => (value ? value.slice(0, 16) : '');
 const toApiValue = (value: string) => (value ? `${value}:00` : null);
 
-export function EventForm({ event, initialDate, categories, onSave, onCancel }: Props) {
+export function EventForm({ event, initialDate, categories, getAccessToken, onSave, onCancel }: Props) {
   const [title, setTitle] = useState(event?.title ?? '');
   const [start, setStart] = useState(
     toInputValue(event?.start) || (initialDate ? `${initialDate}T18:00` : ''),
@@ -28,6 +36,8 @@ export function EventForm({ event, initialDate, categories, onSave, onCancel }: 
   const [color, setColor] = useState(event?.color ?? '#ffffff');
   const [location, setLocation] = useState(event?.location ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
+  const [image, setImage] = useState(event?.image ?? '');
+  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,6 +45,38 @@ export function EventForm({ event, initialDate, categories, onSave, onCancel }: 
     setCategory(value);
     const match = categories.find((c) => c.name === value);
     if (match) setColor(match.color);
+  }
+
+  async function handleImageChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // let the same file be picked again later
+    if (file) await uploadImage(file);
+  }
+
+  // Ctrl+V / Cmd+V anywhere in the form: if the clipboard holds an image, upload it.
+  // Pasting text into the other fields works as normal.
+  function handlePaste(e: ClipboardEvent<HTMLFormElement>) {
+    const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith('image/'));
+    if (!file) return;
+    e.preventDefault();
+    if (!uploading && !saving) void uploadImage(file);
+  }
+
+  async function uploadImage(file: File) {
+    setError(null);
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError('Images can be up to 10 MB.');
+      return;
+    }
+
+    setUploading(true);
+    try {
+      setImage(await imagesApi.upload(file, await getAccessToken()));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploading(false);
+    }
   }
 
   // On the calendar, an event in a listed category is painted with the category's color or gradient.
@@ -56,6 +98,7 @@ export function EventForm({ event, initialDate, categories, onSave, onCancel }: 
         start: toApiValue(start)!,
         end: toApiValue(end),
         category,
+        image,
         color,
         location: location.trim(),
         description: description.trim(),
@@ -67,7 +110,7 @@ export function EventForm({ event, initialDate, categories, onSave, onCancel }: 
   }
 
   return (
-    <form className="event-form" onSubmit={handleSubmit}>
+    <form className="event-form" onSubmit={handleSubmit} onPaste={handlePaste}>
       <h2>{event ? 'Edit event' : 'Add event'}</h2>
 
       <label>
@@ -139,13 +182,48 @@ export function EventForm({ event, initialDate, categories, onSave, onCancel }: 
         />
       </label>
 
+      <div className="image-field">
+        <span className="field-label">Image or GIF (optional)</span>
+        {image && <img className="image-field-preview" src={imageSrc(image)} alt="" />}
+        <div className="image-field-actions">
+          <label className="secondary-button file-button">
+            {uploading ? 'Uploading…' : image ? 'Replace image' : 'Upload image'}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              onChange={(e) => void handleImageChange(e)}
+              disabled={uploading || saving}
+            />
+          </label>
+          {image && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setImage('')}
+              disabled={uploading || saving}
+            >
+              Remove image
+            </button>
+          )}
+        </div>
+        <div
+          className="paste-zone"
+          tabIndex={0}
+          role="button"
+          aria-label="Paste an image: click here, then press Control V"
+        >
+          {uploading ? 'Uploading…' : 'Or click here and press Ctrl+V to paste a copied image'}
+        </div>
+        <span className="image-field-hint">JPEG, PNG, GIF or WebP, up to 10 MB.</span>
+      </div>
+
       {error && <p className="form-error">{error}</p>}
 
       <div className="form-actions">
         <button type="button" className="secondary-button" onClick={onCancel} disabled={saving}>
           Cancel
         </button>
-        <button type="submit" className="primary-button" disabled={saving}>
+        <button type="submit" className="primary-button" disabled={saving || uploading}>
           {saving ? 'Saving…' : event ? 'Save changes' : 'Add event'}
         </button>
       </div>

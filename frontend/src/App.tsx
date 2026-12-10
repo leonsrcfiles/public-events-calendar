@@ -7,7 +7,7 @@ import interactionPlugin from '@fullcalendar/react/interaction';
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import '@fullcalendar/react/themes/classic/palette.css';
-import { eventsApi, type CalendarEvent, type EventInputData } from './api/events';
+import { eventsApi, imageSrc, type CalendarEvent, type EventInputData } from './api/events';
 import { useAdmin } from './auth/adminContext';
 import { categoriesApi, type Category } from './api/categories';
 import { categoryBackground, normalizeCategory, readableTextColor, type CategoryColors } from './categories';
@@ -18,6 +18,16 @@ import { Hero } from './components/Hero';
 import './App.css';
 
 const ALL = 'All events';
+
+type ImageShape = 'tall' | 'square' | 'wide';
+
+// Sort an image by its proportions so the popup can size its image column to fit.
+function shapeOf(img: HTMLImageElement): ImageShape {
+  const ratio = img.naturalWidth / img.naturalHeight;
+  if (ratio < 0.85) return 'tall';
+  if (ratio > 1.2) return 'wide';
+  return 'square';
+}
 
 type FormState = { event: CalendarEvent | null; initialDate?: string } | null;
 
@@ -34,6 +44,19 @@ function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState(ALL);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  // Shape of the popup image, remembered per image name (so a new event starts fresh).
+  const [zoomedImage, setZoomedImage] = useState<string | null>(null);
+  const [imageShape, setImageShape] = useState<{ image: string; shape: ImageShape } | null>(null);
+
+  // Escape closes the full-screen image.
+  useEffect(() => {
+    if (!zoomedImage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomedImage(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomedImage]);
   const [form, setForm] = useState<FormState>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [page, setPage] = useState<Page>(pageFromHash);
@@ -244,61 +267,76 @@ function App() {
         <main className="main-content">
           <section className="content-grid">
             <div className="calendar-panel" id="calendar" data-color-scheme="dark">
-              <div className="panel-heading">
-                <div>
-                  <h2>What's up</h2>
+              <div className="calendar-layout">
+                <nav className="category-filters" aria-label="Filter events by category">
+                  <span className="event-count">{filteredEvents.length} events</span>
+                  {[ALL, ...categoryNames].map((category) => {
+                    const cat = categoryByName.get(category);
+                    const active = activeCategory === category;
+                    return (
+                      <button
+                        key={category}
+                        className={`category-button ${active ? 'active' : ''}`}
+                        aria-pressed={active}
+                        style={
+                          active && cat
+                            ? { background: categoryBackground(cat), color: readableTextColor(cat), borderColor: cat.color }
+                            : undefined
+                        }
+                        onClick={() => setSelectedCategory(category)}
+                      >
+                        {cat && (
+                          <span
+                            className="category-swatch"
+                            aria-hidden="true"
+                            style={{ background: categoryBackground(cat) }}
+                          />
+                        )}
+                        <span>{category}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="calendar-main">
+                  {loadError && <p className="empty-state">{loadError}</p>}
+
+                  <FullCalendar
+                    plugins={[classicThemePlugin, dayGridPlugin, listPlugin, interactionPlugin]}
+                    initialView="dayGridMonth"
+                    headerToolbar={{
+                      left: 'prev,next today',
+                      center: 'title',
+                      right: 'dayGridMonth,listMonth',
+                    }}
+                    events={filteredEvents.map((e) => {
+                      const colors = eventColors(e);
+                      const category = categoryByName.get(normalizeCategory(e.category));
+                      return {
+                        id: e.id,
+                        title: e.title,
+                        start: e.start,
+                        end: e.end ?? undefined,
+                        color: colors.color,
+                        contrastColor: readableTextColor(colors),
+                        extendedProps: {
+                          fillClass: category?.gradientColor ? `cat-fill-${category.id}` : '',
+                        },
+                      };
+                    })}
+                    eventDisplay="block"
+                    blockEventClass={(info) => `cal-event ${info.event.extendedProps.fillClass ?? ''}`}
+                    eventClick={handleEventClick}
+                    dateClick={handleDateClick}
+                    toolbarTitleClass="cal-title"
+                    dayHeaderClass="cal-dayhead"
+                    height="auto"
+                    dayMaxEvents={3}
+                    weekends={true}
+                    fixedWeekCount={false}
+                  />
                 </div>
-                <span className="event-count">{filteredEvents.length} events</span>
               </div>
-
-              <div className="category-filters">
-                {[ALL, ...categoryNames].map((category) => (
-                  <button
-                    key={category}
-                    className={`category-button ${activeCategory === category ? 'active' : ''}`}
-                    onClick={() => setSelectedCategory(category)}
-                  >
-                    {category}
-                  </button>
-                ))}
-              </div>
-
-              {loadError && <p className="empty-state">{loadError}</p>}
-
-              <FullCalendar
-                plugins={[classicThemePlugin, dayGridPlugin, listPlugin, interactionPlugin]}
-                initialView="dayGridMonth"
-                headerToolbar={{
-                  left: 'prev,next today',
-                  center: 'title',
-                  right: 'dayGridMonth,listMonth',
-                }}
-                events={filteredEvents.map((e) => {
-                  const colors = eventColors(e);
-                  const category = categoryByName.get(normalizeCategory(e.category));
-                  return {
-                    id: e.id,
-                    title: e.title,
-                    start: e.start,
-                    end: e.end ?? undefined,
-                    color: colors.color,
-                    contrastColor: readableTextColor(colors),
-                    extendedProps: {
-                      fillClass: category?.gradientColor ? `cat-fill-${category.id}` : '',
-                    },
-                  };
-                })}
-                eventDisplay="block"
-                blockEventClass={(info) => `cal-event ${info.event.extendedProps.fillClass ?? ''}`}
-                eventClick={handleEventClick}
-                dateClick={handleDateClick}
-                toolbarTitleClass="cal-title"
-                dayHeaderClass="cal-dayhead"
-                height="auto"
-                dayMaxEvents={3}
-                weekends={true}
-                fixedWeekCount={false}
-              />
             </div>
 
             <aside className="upcoming-panel" id="upcoming">
@@ -349,7 +387,16 @@ function App() {
 
       {selectedEvent && !form && (
         <div className="modal-backdrop" onClick={() => setSelectedEvent(null)}>
-          <div className="event-modal" onClick={(e) => e.stopPropagation()}>
+          <div
+            className={
+              selectedEvent.image
+                ? `event-modal has-image image-${
+                    imageShape?.image === selectedEvent.image ? imageShape.shape : 'square'
+                  }`
+                : 'event-modal'
+            }
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               className="modal-close"
               onClick={() => setSelectedEvent(null)}
@@ -358,53 +405,83 @@ function App() {
               ×
             </button>
 
-            {selectedEvent.category && (
-              <span
-                className="modal-category"
-                style={{
-                  background: categoryBackground(eventColors(selectedEvent)),
-                  color: readableTextColor(eventColors(selectedEvent)),
-                }}
-              >
-                {selectedEvent.category}
-              </span>
-            )}
-            <h2>{selectedEvent.title}</h2>
-            <p>{selectedEvent.description}</p>
-
-            <div className="event-detail">
-              <strong>Date & Time</strong>
-              <span>
-                {formatEventDate(selectedEvent.start)}
-                {selectedEvent.end && ` – ${formatEventDate(selectedEvent.end)}`}
-              </span>
-            </div>
-
-            {selectedEvent.location && (
-              <div className="event-detail">
-                <strong>Location</strong>
-                <span>{selectedEvent.location}</span>
-              </div>
-            )}
-
-            {admin.isAdmin ? (
-              <div className="form-actions">
-                <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
-                  Delete
-                </button>
+            {selectedEvent.image && (
+              <div className="modal-image-column">
                 <button
-                  className="primary-button"
-                  onClick={() => setForm({ event: selectedEvent })}
+                  type="button"
+                  className="modal-image-button"
+                  onClick={() => setZoomedImage(selectedEvent.image)}
+                  aria-label="Show the image full screen"
                 >
-                  Edit event
+                  <img
+                    className="modal-image"
+                    src={imageSrc(selectedEvent.image)}
+                    alt={`Image for ${selectedEvent.title}`}
+                    onLoad={(e) =>
+                      setImageShape({ image: selectedEvent.image, shape: shapeOf(e.currentTarget) })
+                    }
+                  />
                 </button>
+                <span className="modal-image-hint">Click image to enlarge</span>
               </div>
-            ) : (
-              <button className="primary-button" onClick={() => setSelectedEvent(null)}>
-                Close details
-              </button>
             )}
+
+            <div className="modal-details">
+              {selectedEvent.category && (
+                <span
+                  className="modal-category"
+                  style={{
+                    background: categoryBackground(eventColors(selectedEvent)),
+                    color: readableTextColor(eventColors(selectedEvent)),
+                  }}
+                >
+                  {selectedEvent.category}
+                </span>
+              )}
+              <h2>{selectedEvent.title}</h2>
+              <p>{selectedEvent.description}</p>
+
+              <div className="event-detail">
+                <strong>Date & Time</strong>
+                <span>
+                  {formatEventDate(selectedEvent.start)}
+                  {selectedEvent.end && ` – ${formatEventDate(selectedEvent.end)}`}
+                </span>
+              </div>
+
+              {selectedEvent.location && (
+                <div className="event-detail">
+                  <strong>Location</strong>
+                  <span>{selectedEvent.location}</span>
+                </div>
+              )}
+
+              {admin.isAdmin && (
+                <div className="form-actions">
+                  <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
+                    Delete
+                  </button>
+                  <button
+                    className="primary-button"
+                    onClick={() => setForm({ event: selectedEvent })}
+                  >
+                    Edit event
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
+        </div>
+      )}
+
+      {zoomedImage && (
+        <div
+          className="image-lightbox"
+          onClick={() => setZoomedImage(null)}
+          role="dialog"
+          aria-label="Event image, full screen. Click or press Escape to close."
+        >
+          <img src={imageSrc(zoomedImage)} alt="" />
         </div>
       )}
 
@@ -430,6 +507,7 @@ function App() {
               event={form.event}
               initialDate={form.initialDate}
               categories={categories}
+              getAccessToken={admin.getAccessToken}
               onSave={handleSave}
               onCancel={() => setForm(null)}
             />

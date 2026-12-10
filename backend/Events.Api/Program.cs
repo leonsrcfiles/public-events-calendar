@@ -22,6 +22,9 @@ builder.Services.AddDbContext<EventsDbContext>(options =>
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.Section));
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
+// ---------- Event images (uploaded by admins, stored on disk) ----------
+builder.Services.AddSingleton<EventImages>();
+
 // ---------- Authentication: Microsoft Entra ID access tokens ----------
 var azureAd = builder.Configuration.GetSection("AzureAd");
 var instance = (azureAd["Instance"] ?? "https://login.microsoftonline.com/").TrimEnd('/');

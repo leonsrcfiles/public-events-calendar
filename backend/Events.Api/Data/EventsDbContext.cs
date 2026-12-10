@@ -18,6 +18,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         entity.Property(e => e.Location).HasMaxLength(EventLimits.LocationMax);
         entity.Property(e => e.Category).HasMaxLength(EventLimits.CategoryMax);
         entity.Property(e => e.Color).HasMaxLength(7);
+        entity.Property(e => e.Image).HasMaxLength(64);
         entity.HasIndex(e => e.Start);
 
         var category = modelBuilder.Entity<Category>();

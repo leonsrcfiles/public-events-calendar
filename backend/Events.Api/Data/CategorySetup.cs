@@ -25,6 +25,7 @@ public static class CategorySetup
     /// <param name="databaseCreated">True when EnsureCreated just made a new database.</param>
     public static void Initialize(EventsDbContext db, bool databaseCreated)
     {
+        EnsureEventImageColumn(db);
         var tableCreated = EnsureTable(db);
         EnsureGradientColumn(db);
 
@@ -70,6 +71,22 @@ public static class CategorySetup
             CREATE UNIQUE INDEX "IX_Categories_Name" ON "Categories" ("Name");
             """);
         return true;
+    }
+
+    // Events tables made before event images existed have no Image column: add it.
+    private static void EnsureEventImageColumn(EventsDbContext db)
+    {
+        if (!db.Database.IsSqlite()) return;
+
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Events') WHERE name = 'Image'";
+            if (Convert.ToInt64(cmd.ExecuteScalar()) > 0) return;
+        }
+
+        db.Database.ExecuteSqlRaw("""ALTER TABLE "Events" ADD COLUMN "Image" TEXT NOT NULL DEFAULT ''""");
     }
 
     // Categories tables made before gradients existed have no GradientColor column: add it.

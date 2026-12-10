@@ -2,6 +2,7 @@ using Events.Api.Auth;
 using Events.Api.Contracts;
 using Events.Api.Data;
 using Events.Api.Models;
+using Events.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ namespace Events.Api.Controllers;
 
 [ApiController]
 [Route("api/events")]
-public class EventsController(EventsDbContext db, ILogger<EventsController> logger) : ControllerBase
+public class EventsController(EventsDbContext db, EventImages images, ILogger<EventsController> logger) : ControllerBase
 {
     // Public: anyone can read events.
     [HttpGet]
@@ -52,6 +53,10 @@ public class EventsController(EventsDbContext db, ILogger<EventsController> logg
         {
             return CategoryNotListed(e.Category);
         }
+        if (!ImageExists(e.Image))
+        {
+            return ImageMissing();
+        }
 
         db.Events.Add(e);
         await db.SaveChangesAsync(ct);
@@ -71,13 +76,19 @@ public class EventsController(EventsDbContext db, ILogger<EventsController> logg
         }
 
         var previousCategory = e.Category;
+        var previousImage = e.Image;
         request.ApplyTo(e);
         if (!await IsAllowedCategory(e.Category, previousCategory, ct))
         {
             return CategoryNotListed(e.Category);
         }
+        if (e.Image != previousImage && !ImageExists(e.Image))
+        {
+            return ImageMissing();
+        }
         e.UpdatedUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
+        if (e.Image != previousImage) await DeleteImageIfUnused(previousImage, ct);
         logger.LogInformation("Event {EventId} updated by {User}", e.Id, CurrentUser());
 
         return Ok(EventResponse.From(e));
@@ -95,6 +106,7 @@ public class EventsController(EventsDbContext db, ILogger<EventsController> logg
 
         db.Events.Remove(e);
         await db.SaveChangesAsync(ct);
+        await DeleteImageIfUnused(e.Image, ct);
         logger.LogInformation("Event {EventId} deleted by {User}", id, CurrentUser());
 
         return NoContent();
@@ -109,6 +121,28 @@ public class EventsController(EventsDbContext db, ILogger<EventsController> logg
     {
         ModelState.AddModelError("Category", $"{category} isn't in the category list. Add it under Categories first.");
         return ValidationProblem(ModelState);
+    }
+
+    private bool ImageExists(string image) => image.Length == 0 || images.Exists(image);
+
+    private ActionResult ImageMissing()
+    {
+        ModelState.AddModelError("Image", "That image wasn't found. Please upload it again.");
+        return ValidationProblem(ModelState);
+    }
+
+    // Remove an image file once no event shows it any more.
+    private async Task DeleteImageIfUnused(string image, CancellationToken ct)
+    {
+        if (image.Length == 0 || await db.Events.AnyAsync(x => x.Image == image, ct)) return;
+        try
+        {
+            images.Delete(image);
+        }
+        catch (IOException ex)
+        {
+            logger.LogWarning(ex, "Couldn't delete image {Image}", image);
+        }
     }
 
     private string CurrentUser() =>

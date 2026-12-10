@@ -290,23 +290,52 @@
   white-space: nowrap;
 }
 
+/* Calendar panel: category filters in a column on the left, calendar on the right */
+.calendar-layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.calendar-main {
+  min-width: 0;
+}
+
 .category-filters {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 8px;
-  margin-bottom: 26px;
+}
+
+.category-filters .event-count {
+  align-self: flex-start;
+  margin-bottom: 8px;
 }
 
 .category-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
   border: 1px solid var(--line);
   background: transparent;
-  padding: 7px 14px;
+  padding: 8px 12px;
   color: var(--smoke);
   cursor: pointer;
   font-size: 11px;
   letter-spacing: 1.5px;
+  text-align: left;
   text-transform: uppercase;
   transition: all 0.15s;
+}
+
+.category-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 
 .category-button:hover {
@@ -314,11 +343,38 @@
   color: var(--white);
 }
 
+/* "All events" when active; a category fills with its own color instead (set inline in App.tsx) */
 .category-button.active {
   background: var(--white);
   border-color: var(--white);
   color: var(--ink);
-  box-shadow: 0 0 16px rgba(255, 255, 255, 0.35);
+  font-weight: 700;
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.25);
+}
+
+.category-button.active .category-swatch {
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Not enough room for a side column: filters go back to a wrapping row above the calendar */
+@media (max-width: 1100px) {
+  .calendar-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .category-filters {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .category-filters .event-count {
+    flex-basis: 100%;
+  }
+
+  .category-button {
+    width: auto;
+  }
 }
 
 .empty-state {
@@ -526,6 +582,8 @@
   outline: 1px solid var(--line);
   outline-offset: 6px;
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.8), 0 0 40px rgba(255, 255, 255, 0.06);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
 }
 
 .modal-close {
@@ -545,17 +603,123 @@
   text-shadow: var(--glow);
 }
 
+/* Category label: a plain square box filled with the category color */
 .modal-category {
   display: inline-block;
-  padding: 4px 12px 3px;
+  padding: 5px 10px;
   background: var(--paper);
   color: var(--ink);
+  border: 1px solid rgba(255, 255, 255, 0.85);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 3px;
+  line-height: 1.2;
   text-transform: uppercase;
-  transform: rotate(-2deg);
-  clip-path: polygon(2% 8%, 98% 0, 100% 90%, 96% 100%, 3% 94%, 0 40%);
+}
+
+/* Event image/GIF beside the details. The image column's width follows the
+   image's shape (set in App.tsx after it loads): tall, square or wide. */
+.event-modal.has-image {
+  --image-col: 440px;
+  max-width: 1020px;
+  display: grid;
+  grid-template-columns: var(--image-col) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.event-modal.image-tall {
+  --image-col: 400px;
+  max-width: 960px;
+}
+
+.event-modal.image-wide {
+  --image-col: 580px;
+  max-width: 1120px;
+}
+
+/* On mid-size screens, let the image column shrink so the details still fit */
+@media (max-width: 1100px) {
+  .event-modal.has-image {
+    grid-template-columns: minmax(0, min(var(--image-col), 55%)) minmax(0, 1fr);
+  }
+}
+
+.modal-image-column {
+  /* keep the image in view while long details scroll */
+  position: sticky;
+  top: 0;
+}
+
+.modal-image-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+}
+
+.modal-image-hint {
+  display: block;
+  margin-top: 8px;
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--smoke);
+  text-align: center;
+}
+
+/* Full-screen view of the event image */
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2vmin;
+  background: rgba(0, 0, 0, 0.94);
+  cursor: zoom-out;
+}
+
+.image-lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.modal-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: calc(100vh - 140px);
+  object-fit: contain;
+  border: 1px solid var(--line);
+  background: #000;
+}
+
+.modal-details {
+  min-width: 0;
+}
+
+/* Phones and narrow windows: image on top, details below */
+@media (max-width: 720px) {
+  .event-modal.has-image {
+    display: block;
+  }
+
+  .modal-image-column {
+    position: static;
+    margin-bottom: 20px;
+  }
+
+  .modal-image {
+    max-height: 60vh;
+    margin: 0 auto;
+    width: auto;
+    max-width: 100%;
+  }
 }
 
 .event-modal h2 {
@@ -569,7 +733,8 @@
   color: var(--white);
 }
 
-.event-modal > p {
+.event-modal > p,
+.modal-details > p {
   color: #cfcac0;
   line-height: 1.75;
   font-size: 13px;
@@ -1083,4 +1248,79 @@ div.color-field {
   .stray-section .category-row {
     flex-wrap: wrap;
   }
+}
+
+/* Image upload in the event form */
+.image-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.image-field-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  align-self: flex-start;
+  border: 1px solid var(--line);
+  background: #000;
+}
+
+.image-field-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.image-field-actions .secondary-button {
+  width: auto;
+  padding: 10px 16px;
+}
+
+.event-form label.file-button {
+  /* override the generic form-label look */
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin: 0;
+  gap: 0;
+  color: var(--paper);
+  font-size: 12px;
+  letter-spacing: 2.5px;
+  position: relative;
+  cursor: pointer;
+}
+
+.file-button input[type='file'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.file-button:focus-within {
+  border-color: var(--white);
+}
+
+.image-field-hint {
+  font-size: 11px;
+  color: var(--smoke);
+}
+
+/* Click to focus, then paste (the form's onPaste does the upload) */
+.paste-zone {
+  padding: 14px;
+  border: 1px dashed var(--line);
+  color: var(--smoke);
+  font-size: 12px;
+  text-align: center;
+  cursor: text;
+}
+
+.paste-zone:hover,
+.paste-zone:focus {
+  border-color: var(--white);
+  color: var(--white);
+  outline: none;
 }
