@@ -396,6 +396,52 @@
   box-shadow: 0 0 0 2px var(--ink-2), 0 0 0 4px var(--white);
 }
 
+/* Location filter: a dropdown under the category buttons */
+.location-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.location-filter-label {
+  color: var(--smoke);
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+.location-filter select {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--ink);
+  padding: 8px 12px;
+  color: var(--smoke);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.location-filter select:hover,
+.location-filter select:focus-visible {
+  border-color: var(--white);
+  color: var(--white);
+}
+
+.location-filter select.active {
+  border-color: var(--white);
+  color: var(--white);
+  font-weight: 700;
+}
+
+.location-filter option {
+  background: var(--ink);
+  color: var(--white);
+}
+
 /* Not enough room for a side column: filters go back to a wrapping row above the calendar */
 @media (max-width: 1100px) {
   .calendar-layout {
@@ -414,6 +460,18 @@
 
   .category-button {
     width: auto;
+  }
+
+  .location-filter {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    margin-top: 0;
+  }
+
+  .location-filter select {
+    width: auto;
+    max-width: 100%;
   }
 }
 
@@ -490,6 +548,37 @@
      each end shows a pixel of the opposite color. */
   background-origin: border-box;
   background-repeat: no-repeat;
+}
+
+/* Month/week event blocks: time + title on the first line, location on the line below */
+.block-event {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+  padding: 1px 2px;
+  line-height: 1.25;
+}
+
+.block-event-title,
+.block-event-location {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.block-event-title {
+  font-weight: 600;
+}
+
+.block-event-time {
+  margin-right: 4px;
+  font-weight: 400;
+}
+
+.block-event-location {
+  font-size: 0.85em;
+  opacity: 0.8;
 }
 
 /* ───────────── Coming up list ───────────── */

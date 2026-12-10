@@ -23,6 +23,7 @@ import { addDays, describeRecurrence, formatDay, occurrencesOf, seattleToday } f
 import './App.css';
 
 const ALL = 'All events';
+const ALL_LOCATIONS = '';
 
 type ImageShape = 'tall' | 'square' | 'wide';
 
@@ -79,6 +80,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState(ALL);
+  const [selectedLocation, setSelectedLocation] = useState(ALL_LOCATIONS);
   const [selectedEvent, setSelectedEvent] = useState<Shown | null>(null);
   // Current calendar view, so the list and week views can be sized to match the month grid.
   const [viewType, setViewType] = useState('dayGridMonth');
@@ -189,9 +191,27 @@ function App() {
   // If the selected category was renamed or deleted, fall back to all events.
   const activeCategory = categoryNames.includes(selectedCategory) ? selectedCategory : ALL;
 
+  // Location filter choices: the listed locations (by name), plus any other location an event uses.
+  const locationNames = useMemo(() => {
+    const names = locations.map((l) => l.name);
+    for (const event of events) {
+      const name = event.location?.trim();
+      if (name && !names.some((n) => sameLocation(n, name))) names.push(name);
+    }
+    return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  }, [locations, events]);
+
+  // If the selected location was renamed or deleted, fall back to all locations.
+  const activeLocation = locationNames.some((n) => n === selectedLocation) ? selectedLocation : ALL_LOCATIONS;
+
   const filteredEvents = useMemo(
-    () => events.filter((event) => activeCategory === ALL || normalizeCategory(event.category) === activeCategory),
-    [events, activeCategory],
+    () =>
+      events.filter(
+        (event) =>
+          (activeCategory === ALL || normalizeCategory(event.category) === activeCategory) &&
+          (activeLocation === ALL_LOCATIONS || sameLocation(event.location ?? '', activeLocation)),
+      ),
+    [events, activeCategory, activeLocation],
   );
 
   // After an admin edits categories, events may have been renamed/moved too, so reload both.
@@ -410,7 +430,7 @@ function App() {
           <section className="content-grid">
             <div className="calendar-panel" id="calendar" data-color-scheme="dark">
               <div className="calendar-layout">
-                <nav className="category-filters" aria-label="Filter events by category">
+                <nav className="category-filters" aria-label="Filter events by category and location">
                   <span className="event-count">{filteredEvents.length} events</span>
                   {[ALL, ...categoryNames].map((category) => {
                     const cat = categoryByName.get(category);
@@ -437,6 +457,22 @@ function App() {
                       </button>
                     );
                   })}
+
+                  <label className="location-filter">
+                    <span className="location-filter-label">Location</span>
+                    <select
+                      value={activeLocation}
+                      onChange={(e) => setSelectedLocation(e.target.value)}
+                      className={activeLocation ? 'active' : ''}
+                    >
+                      <option value={ALL_LOCATIONS}>All locations</option>
+                      {locationNames.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </nav>
 
                 <div
@@ -479,16 +515,25 @@ function App() {
                     // ending at 6am or later, it spans both days.
                     nextDayThreshold="06:00:00"
                     // List view: time, title, then the location in its own column.
-                    eventContent={
-                      isListView
-                        ? (arg) => (
-                            <span className="list-event">
-                              <span className="list-event-time">{arg.timeText}</span>
-                              <span className="list-event-title">{arg.event.title}</span>
-                              <span className="list-event-location">{arg.event.extendedProps.location}</span>
-                            </span>
-                          )
-                        : undefined
+                    // Month/week: time and title, with the location on a line below.
+                    eventContent={(arg) =>
+                      isListView ? (
+                        <span className="list-event">
+                          <span className="list-event-time">{arg.timeText}</span>
+                          <span className="list-event-title">{arg.event.title}</span>
+                          <span className="list-event-location">{arg.event.extendedProps.location}</span>
+                        </span>
+                      ) : (
+                        <span className="block-event">
+                          <span className="block-event-title">
+                            {arg.timeText && <span className="block-event-time">{arg.timeText}</span>}
+                            {arg.event.title}
+                          </span>
+                          {arg.event.extendedProps.location && (
+                            <span className="block-event-location">{arg.event.extendedProps.location}</span>
+                          )}
+                        </span>
+                      )
                     }
                     blockEventClass={(info) => `cal-event ${info.event.extendedProps.fillClass ?? ''}`}
                     eventClick={handleEventClick}
