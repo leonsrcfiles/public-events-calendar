@@ -6,7 +6,7 @@ namespace Events.Api.Services;
 
 public static class ImageCleanup
 {
-    /// <summary>Deletes an image file once no event and no pending bot suggestion shows it. Call after saving changes.</summary>
+    /// <summary>Deletes an image once no event and no pending bot suggestion shows it. Call after saving changes.</summary>
     public static async Task DeleteIfUnusedAsync(EventsDbContext db, EventImages images, string image, ILogger logger, CancellationToken ct)
     {
         if (image.Length == 0
@@ -14,9 +14,9 @@ public static class ImageCleanup
             || await db.EventSuggestions.AnyAsync(s => s.Image == image && s.Status == SuggestionStatus.Pending, ct)) return;
         try
         {
-            images.Delete(image);
+            await images.DeleteAsync(image, ct);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or Azure.RequestFailedException)
         {
             logger.LogWarning(ex, "Couldn't delete image {Image}", image);
         }

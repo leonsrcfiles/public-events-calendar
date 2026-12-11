@@ -19,6 +19,10 @@ public class EventSuggestion
     // Flyer saved with EventImages, or empty.
     public string Image { get; set; } = string.Empty;
 
+    // Where the bot downloaded the flyer from, or empty. A check that finds a different flyer address updates the
+    // flyer (here while pending; on the calendar event once approved, unless the admin swapped it).
+    public string ImageUrl { get; set; } = string.Empty;
+
     // Seattle wall-clock time, like CalendarEvent.
     public DateTime Start { get; set; }
     public DateTime? End { get; set; }

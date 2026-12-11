@@ -1,4 +1,4 @@
-import { apiUrl, request } from './http';
+import { apiUrl, publicFileUrl, publicRead, request } from './http';
 
 export type CalendarEvent = {
   id: string;
@@ -29,7 +29,7 @@ export type EventInputData = Omit<CalendarEvent, 'id'>;
 export type DetachResult = { series: CalendarEvent | null; event: CalendarEvent };
 
 export const eventsApi = {
-  list: () => request<CalendarEvent[]>('/api/events'),
+  list: () => publicRead<CalendarEvent[]>('events.json', '/api/events'),
   create: (data: EventInputData, token: string) =>
     request<CalendarEvent>('/api/events', { method: 'POST', body: JSON.stringify(data) }, token),
   update: (id: string, data: EventInputData, token: string) =>
@@ -59,7 +59,8 @@ export const eventsApi = {
 /** Largest image the API accepts (matches EventImages.MaxBytes). */
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-export const imageSrc = (image: string) => apiUrl(`/api/images/${encodeURIComponent(image)}`);
+export const imageSrc = (image: string) =>
+  publicFileUrl(`images/${encodeURIComponent(image)}`) ?? apiUrl(`/api/images/${encodeURIComponent(image)}`);
 
 export const imagesApi = {
   /** Uploads an image or GIF and returns the name to store on the event. */

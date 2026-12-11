@@ -1,4 +1,4 @@
-import { request } from './http';
+import { publicRead, request } from './http';
 
 export type Category = {
   id: number;
@@ -28,7 +28,7 @@ export const normalizeKeywords = (keywords: string) =>
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 export const categoriesApi = {
-  list: () => request<Category[]>('/api/categories'),
+  list: () => publicRead<Category[]>('categories.json', '/api/categories'),
   create: (data: CategoryInput, token: string) =>
     request<Category>('/api/categories', json('POST', data), token),
   update: (id: number, data: CategoryInput, token: string) =>

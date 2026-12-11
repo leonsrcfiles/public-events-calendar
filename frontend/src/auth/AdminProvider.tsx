@@ -3,6 +3,7 @@ import { InteractionRequiredAuthError } from '@azure/msal-browser';
 import { MsalProvider, useMsal } from '@azure/msal-react';
 import { ADMIN_ROLE, apiScope, msalInstance } from './authConfig';
 import { AdminContext, disabledAdminState, type AdminState } from './adminContext';
+import { setLiveReads } from '../api/http';
 
 export function AdminProvider({ children }: { children: ReactNode }) {
   if (!msalInstance) {
@@ -19,14 +20,16 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 function MsalAdminBridge({ children }: { children: ReactNode }) {
   const { instance, accounts } = useMsal();
   const account = instance.getActiveAccount() ?? accounts[0] ?? null;
+  const roles = (account?.idTokenClaims?.roles as string[] | undefined) ?? [];
+  const isAdmin = roles.includes(ADMIN_ROLE);
+  // Set during render, before the calendar's first load runs: admins read straight from the API.
+  setLiveReads(isAdmin);
 
   const value = useMemo<AdminState>(() => {
-    const roles = (account?.idTokenClaims?.roles as string[] | undefined) ?? [];
-
     return {
       enabled: true,
       account,
-      isAdmin: roles.includes(ADMIN_ROLE),
+      isAdmin,
       signIn: async () => {
         const result = await instance.loginPopup({ scopes: [apiScope] });
         instance.setActiveAccount(result.account);
@@ -48,7 +51,7 @@ function MsalAdminBridge({ children }: { children: ReactNode }) {
         }
       },
     };
-  }, [instance, account]);
+  }, [instance, account, isAdmin]);
 
   return <AdminContext.Provider value={value}>{children}</AdminContext.Provider>;
 }

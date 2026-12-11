@@ -1,4 +1,4 @@
-import { request } from './http';
+import { publicRead, request } from './http';
 
 export type Location = {
   id: number;
@@ -18,7 +18,7 @@ const json = (method: string, body: unknown): RequestInit => ({ method, body: JS
 
 export const locationsApi = {
   /** Every location, sorted by name. */
-  list: () => request<Location[]>('/api/locations'),
+  list: () => publicRead<Location[]>('locations.json', '/api/locations'),
   create: (data: LocationInput, token: string) =>
     request<Location>('/api/locations', json('POST', data), token),
   update: (id: number, data: LocationInput, token: string) =>

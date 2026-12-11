@@ -49,6 +49,33 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         }
     }
 
+    /// <summary>
+    /// Checks every location and waits until the check is done (the scheduled bot job in Azure, which then exits).
+    /// Returns false if a check was already running in this process.
+    /// </summary>
+    public async Task<bool> RunNowAsync(string trigger, CancellationToken ct)
+    {
+        if (!await gate.WaitAsync(0, ct)) return false;
+        try
+        {
+            int runId;
+            using (var scope = scopes.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
+                var run = new BotRun { Trigger = trigger, Scope = "All locations", StartedUtc = DateTime.UtcNow };
+                db.BotRuns.Add(run);
+                await db.SaveChangesAsync(ct);
+                runId = run.Id;
+            }
+            await RunAsync(runId, null, includeDismissed: false, ct);
+            return true;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     private async Task RunThenReleaseAsync(int runId, int? locationId, bool includeDismissed)
     {
         try
@@ -87,7 +114,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 
         try
         {
-            await ExpirePastSuggestionsAsync(db, images, Seattle.Today, ct);
+            await ExpirePastSuggestionsAsync(db, images, Seattle.Today, options.MaxDaysAhead, ct);
             var recategorized = await SuggestionBuilder.ApplyKeywordsToPendingAsync(db, ct);
             if (recategorized > 0)
             {
@@ -99,6 +126,18 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 
             // Normally dismissed events count as known, so they aren't suggested again; not when asked to include them.
             var builder = await SuggestionBuilder.CreateAsync(db, images, options.MaxDaysAhead, includeDismissed: !includeDismissed, ct);
+
+            // Waiting suggestions that are dates of a repeating event made since they were found.
+            var covered = await builder.DismissPendingCoveredBySeriesAsync(ct);
+            if (covered.Count > 0)
+            {
+                await db.SaveChangesAsync(ct);
+                foreach (var image in covered.Select(s => s.Image).Where(i => i.Length > 0).Distinct())
+                {
+                    await ImageCleanup.DeleteIfUnusedAsync(db, images, image, logger, ct);
+                }
+                Note($"Dismissed {Plural(covered.Count, "waiting event")} already on the calendar as repeating events.");
+            }
             var locations = builder.Locations
                 .Where(l => l.EventsUrl != "" && (locationId == null || l.Id == locationId))
                 .ToList();
@@ -115,6 +154,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 try
                 {
                     Note($"{location.Name}: {await CheckLocationAsync(location)}");
+                    foreach (var note in builder.TakeSeriesNotes()) Note($"  {note}");
                 }
                 catch (ClaudeException ex) when (ex.StopRun)
                 {
@@ -128,6 +168,62 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     run.Errors++;
                 }
                 await db.SaveChangesAsync(ct);
+                // Flyers replaced by the venue's newer ones.
+                foreach (var image in builder.TakeReplacedImages())
+                {
+                    await ImageCleanup.DeleteIfUnusedAsync(db, images, image, logger, ct);
+                }
+            }
+
+            async Task<string> CheckEventsCalendarAsync(Location location, string projectId)
+            {
+                var (configJson, _) = await web.FetchAsync(EventsCalendarFeed.ConfigUrl(projectId), ct);
+                var config = EventsCalendarFeed.ReadConfig(configJson, projectId)
+                             ?? throw new BotSourceException("The page has an events calendar, but its settings couldn't be read.");
+                if (config.EventbriteCalendars.Count == 0)
+                {
+                    throw new BotSourceException(config.OtherSources.Count > 0
+                        ? $"The page's events calendar shows events from {string.Join(", ", config.OtherSources)}, which the bot can't read yet."
+                        : "The page's events calendar isn't connected to any events the bot can read.");
+                }
+
+                // Pages of the feed, from now until the last day the bot suggests events for.
+                var lastDay = builder.Today.AddDays(options.MaxDaysAhead + 1).ToDateTime(TimeOnly.MinValue);
+                var listed = new List<FoundEvent>();
+                var truncated = false;
+                foreach (var calendarId in config.EventbriteCalendars)
+                {
+                    string? nextToken = null;
+                    var fromUtc = DateTime.UtcNow.AddHours(-12);
+                    for (var page = 0; ; page++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (page == EventsCalendarFeed.MaxPages)
+                        {
+                            truncated = true;
+                            break;
+                        }
+                        var (json, _) = await web.FetchAsync(EventsCalendarFeed.FeedUrl(config, calendarId, fromUtc, nextToken), ct);
+                        var result = EventsCalendarFeed.ParsePage(json);
+                        listed.AddRange(result.Events);
+                        nextToken = result.NextToken;
+                        if (nextToken is null || result.Events.Count == 0 || result.LastStart > lastDay) break;
+                        await Task.Delay(300, ct); // gently
+                    }
+                }
+
+                var fromCalendar = await builder.AddAsync(listed, [], location, location.EventsUrl, SuggestionBuilder.EventsCalendarSourceKey, ct,
+                    (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                run.PostsRead++;
+                run.EventsFound += fromCalendar.Added.Count;
+                var parts = new List<string> { $"{Plural(listed.Count, "event")} in the page's events calendar", $"{fromCalendar.Added.Count} new" };
+                if (fromCalendar.Duplicates > 0) parts.Add($"{fromCalendar.Duplicates} already known");
+                if (fromCalendar.OutOfRange > 0) parts.Add($"{fromCalendar.OutOfRange} past or too far ahead");
+                if (fromCalendar.LinksAdded > 0 || fromCalendar.Updated > 0) parts.Add(LinksNote(fromCalendar)[2..]);
+                if (fromCalendar.Merged > 0) parts.Add($"{Plural(fromCalendar.Merged, "more date")} folded into repeating events");
+                if (config.OtherSources.Count > 0) parts.Add($"events from {string.Join(", ", config.OtherSources)} were skipped (not readable yet)");
+                if (truncated) parts.Add($"only the first {EventsCalendarFeed.MaxPages * EventsCalendarFeed.PageSize} were read");
+                return string.Join(", ", parts) + ".";
             }
 
             async Task<string> CheckLocationAsync(Location location)
@@ -153,6 +249,12 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                            (direct.Merged > 0 ? $", {Plural(direct.Merged, "more date")} folded into repeating events." : ".");
                 }
 
+                // An EventsCalendar.co widget (like Asylum Collective's): its events load with JavaScript, so read its feed.
+                if (EventsCalendarFeed.FindProjectId(html) is { } projectId)
+                {
+                    return await CheckEventsCalendarAsync(location, projectId);
+                }
+
                 // Regular nights in sentences ("2nd Fridays starting at 9pm…", like Pony's page): one repeating event each.
                 var nights = RegularNights.Parse(html, baseUri, builder.Today);
                 if (nights.Count > 0)
@@ -162,7 +264,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     run.PostsRead++;
                     run.EventsFound += regular.Added.Count;
                     return $"{Plural(nights.Count, "regular night")} on the page, {regular.Added.Count} new" +
-                           (regular.Duplicates > 0 ? $", {regular.Duplicates} already known." : ".");
+                           (regular.Duplicates > 0 ? $", {regular.Duplicates} already known" : "") + LinksNote(regular) + ".";
                 }
 
                 // schema.org event data for search engines (like Massive's calendar): read directly, every time.
@@ -210,7 +312,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     var parts = new List<string> { $"{Plural(partiful.Count, "Partiful event")} linked", $"{fromPartiful.Added.Count} new" };
                     if (fromPartiful.Duplicates > 0) parts.Add($"{fromPartiful.Duplicates} already known");
                     if (fromPartiful.OutOfRange > 0) parts.Add($"{fromPartiful.OutOfRange} past or too far ahead");
-                    if (fromPartiful.LinksAdded > 0) parts.Add(LinksNote(fromPartiful)[2..]);
+                    if (fromPartiful.LinksAdded > 0 || fromPartiful.Updated > 0) parts.Add(LinksNote(fromPartiful)[2..]);
                     if (fromPartiful.Merged > 0) parts.Add($"{Plural(fromPartiful.Merged, "more date")} folded into repeating events");
                     if (unreadable > 0) parts.Add($"{unreadable} couldn't be read or aren't public");
                     if (partiful.Count > PartifulEvents.MaxEvents) parts.Add($"only the first {PartifulEvents.MaxEvents} were read");
@@ -311,18 +413,23 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 
     // Pending suggestions whose date has passed are of no use: mark them expired and free their images.
     // A repeating one moves on to its next date instead, and only expires when it has none left.
-    private async Task ExpirePastSuggestionsAsync(EventsDbContext db, EventImages images, DateOnly today, CancellationToken ct)
+    // Past waiting suggestions expire (repeating ones move on to their next date). So do one-offs further ahead than the
+    // bot looks (MaxDaysAhead): expired ones don't count as known, so they're found again once they're in range.
+    private async Task ExpirePastSuggestionsAsync(EventsDbContext db, EventImages images, DateOnly today, int maxDaysAhead,
+        CancellationToken ct)
     {
         var cutoff = today.ToDateTime(TimeOnly.MinValue);
+        var tooFar = today.AddDays(maxDaysAhead + 1).ToDateTime(TimeOnly.MinValue);
         var candidates = await db.EventSuggestions
-            .Where(s => s.Status == SuggestionStatus.Pending && (s.End ?? s.Start) < cutoff)
+            .Where(s => s.Status == SuggestionStatus.Pending
+                        && ((s.End ?? s.Start) < cutoff || (s.Recurrence == "" && s.Start >= tooFar)))
             .ToListAsync(ct);
         if (candidates.Count == 0) return;
 
         var past = new List<EventSuggestion>();
         foreach (var s in candidates)
         {
-            if (s.Recurrence.Length > 0)
+            if (s.Recurrence.Length > 0 && (s.End ?? s.Start) < cutoff)
             {
                 var (start, end, rule) = (s.Start, s.End, s.Recurrence);
                 if (Series.TryMoveTo(today, ref start, ref end, ref rule))
@@ -355,5 +462,6 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 
     // ", 3 links added to events already on the calendar", or "" when none were.
     private static string LinksNote(AddResult result) =>
-        result.LinksAdded > 0 ? $", {Plural(result.LinksAdded, "link")} added to events already on the calendar" : "";
+        (result.LinksAdded > 0 ? $", {Plural(result.LinksAdded, "link")} added or updated on events already on the calendar" : "") +
+        (result.Updated > 0 ? $", {Plural(result.Updated, "known event")} updated with the venue's new description or flyer" : "");
 }

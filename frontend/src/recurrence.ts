@@ -331,7 +331,9 @@ export function describeRule(rule: RepeatRule, start: string): string {
             ? 'Every day'
             : `Every ${days}`
           : r.interval === 2
-            ? `Every other week on ${days}`
+            ? r.weekdays.length === 1
+              ? `Every other ${days}`
+              : `Every other week on ${days}`
             : `Every ${r.interval} weeks on ${days}`;
       break;
     }

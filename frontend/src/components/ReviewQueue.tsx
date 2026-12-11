@@ -37,6 +37,8 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
   const [status, setStatus] = useState<BotStatus | null>(null);
   const [scope, setScope] = useState('');
   const [includeDismissed, setIncludeDismissed] = useState(false);
+  // "Dismiss all" asks once more before it acts.
+  const [confirmingDismissAll, setConfirmingDismissAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,6 +116,22 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     }
   }
 
+  async function dismissAll() {
+    if (!items || items.length === 0) return;
+    const ids = items.map((s) => s.id);
+    setBusy(true);
+    setError(null);
+    try {
+      await suggestionsApi.dismissMany(ids, await getAccessToken());
+      setItems((current) => current?.filter((x) => !ids.includes(x.id)) ?? null);
+      setConfirmingDismissAll(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Dismiss all failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const checkable = locations.filter((l) => l.eventsUrl);
   const run = status?.lastRun;
   let statusText = 'The bot hasn’t checked yet.';
@@ -178,7 +196,33 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
       )}
 
       {items === null && !error && <p className="empty-state">Loading…</p>}
-      <h3>Found events{items && items.length > 0 ? ` (${items.length})` : ''}</h3>
+      <div className="found-heading">
+        <h3>Found events{items && items.length > 0 ? ` (${items.length})` : ''}</h3>
+        {items && items.length > 1 && !confirmingDismissAll && (
+          <button
+            type="button"
+            className="row-button quiet"
+            onClick={() => setConfirmingDismissAll(true)}
+            disabled={busy}
+          >
+            Dismiss all
+          </button>
+        )}
+      </div>
+      {items && items.length > 1 && confirmingDismissAll && (
+        <div className="dismiss-all-confirm" role="alert">
+          <span>
+            Dismiss all {items.length} found events? The bot won’t suggest them again unless you tick “Include All”
+            when checking.
+          </span>
+          <button type="button" className="row-button danger" onClick={() => void dismissAll()} disabled={busy}>
+            {busy ? 'Dismissing…' : `Dismiss ${items.length}`}
+          </button>
+          <button type="button" className="row-button quiet" onClick={() => setConfirmingDismissAll(false)} disabled={busy}>
+            Cancel
+          </button>
+        </div>
+      )}
       {items?.length === 0 && <p className="empty-state">Nothing to review right now.</p>}
 
       {items && items.length > 0 && (

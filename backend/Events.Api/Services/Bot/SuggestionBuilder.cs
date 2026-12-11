@@ -11,7 +11,11 @@ namespace Events.Api.Services.Bot;
 /// A one-off calendar event with no link yet that this stands for (the event itself, or the suggestion it was added
 /// from), so a check that finds it again can give it the link it found.
 /// </param>
-public sealed partial record KnownEvent(string Title, DateTime Start, string Location, string Link, Guid? NeedsLink = null)
+/// <param name="EventId">The calendar event it stands for (itself, or the event an approved suggestion became), or null.</param>
+/// <param name="PendingSuggestionId">The waiting suggestion it stands for, or null.</param>
+public sealed partial record KnownEvent(
+    string Title, DateTime Start, string Location, string Link, Guid? NeedsLink = null,
+    Guid? EventId = null, Guid? PendingSuggestionId = null)
 {
     public bool LooksLike(string title, DateTime start, string location, string link)
     {
@@ -56,7 +60,17 @@ public sealed partial record KnownEvent(string Title, DateTime Start, string Loc
 /// <summary>What happened to the events Claude found in one page or pasted post.</summary>
 /// <param name="Merged">Dates folded into a repeating suggestion (see RepeatFinder), beyond its first date.</param>
 /// <param name="LinksAdded">Calendar events that had no link and got the one found for them.</param>
-public record AddResult(List<EventSuggestion> Added, int Duplicates, int OutOfRange, int Merged = 0, int LinksAdded = 0);
+/// <param name="Updated">Known events (waiting or on the calendar) whose description or flyer was updated from the venue.</param>
+public record AddResult(List<EventSuggestion> Added, int Duplicates, int OutOfRange, int Merged = 0, int LinksAdded = 0, int Updated = 0);
+
+/// <summary>
+/// A repeating event on the calendar (Leon's request, Dec 11). A found event with a similar title at the same location,
+/// on a date from the series' first date to its last, counts as one of its dates even when the rule doesn't land on that
+/// day (venues add and skip dates), so it isn't suggested; instead the series gets its link.
+/// </summary>
+/// <param name="Last">The series' last date when it ends (UNTIL/COUNT), else null.</param>
+/// <param name="Dates">Its dates (skipped ones left out) from yesterday to past the bot's range, to report differences.</param>
+public sealed record KnownSeries(Guid Id, string Title, string Location, DateOnly First, DateOnly? Last, IReadOnlySet<DateOnly> Dates);
 
 // Turns events Claude found into pending suggestions: skips past/far-off events and duplicates, picks the
 // location and category, saves flyers. Used by the daily/manual check and by "Paste a post".
@@ -81,12 +95,16 @@ public class SuggestionBuilder
     /// <summary>SourceKey of suggestions read from a page's schema.org event data (StructuredEvents, e.g. Massive's).</summary>
     public const string StructuredSourceKey = "schema-event";
 
+    /// <summary>SourceKey of suggestions read from an EventsCalendar.co widget's feed (EventsCalendarFeed, e.g. Asylum's), where SourceUrl is the date's Eventbrite page.</summary>
+    public const string EventsCalendarSourceKey = "events-calendar";
+
     /// <summary>
     /// Sources whose SourceUrl is the event's own page (or ticket page), so the link alone tells events apart.
     /// An event from such a source that had no link of its own is saved with "-nolink" added to the key instead,
     /// since its SourceUrl is then the whole events page, shared with other events.
     /// </summary>
-    private static bool HasOwnPage(string sourceKey) => sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey;
+    private static bool HasOwnPage(string sourceKey) =>
+        sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey or EventsCalendarSourceKey;
 
     /// <summary>The suggested event's own page, to fill in the event form's link, or empty when there isn't one.</summary>
     public static string EventLinkOf(EventSuggestion s) =>
@@ -100,11 +118,17 @@ public class SuggestionBuilder
     private readonly int maxDaysAhead;
 
     private readonly KeywordMatcher keywords;
+    private readonly List<KnownSeries> series;
+    private readonly List<string> seriesNotes = [];
+    // What this check already refreshed (an event can be found on several pages or dates), and flyers it replaced.
+    private readonly HashSet<Guid> refreshed = [];
+    private readonly List<string> replacedImages = [];
 
     private SuggestionBuilder(EventsDbContext db, EventImages images, List<Category> categories, List<Location> locations,
-        List<KnownEvent> known, DateOnly today, int maxDaysAhead)
+        List<KnownEvent> known, List<KnownSeries> series, DateOnly today, int maxDaysAhead)
     {
         this.db = db;
+        this.series = series;
         this.images = images;
         Categories = categories.Select(c => c.Name).ToList();
         keywords = new KeywordMatcher(categories.Select(c => (c.Name, c.Keywords)));
@@ -130,12 +154,14 @@ public class SuggestionBuilder
         // venue's link is for one date. Calendar events' own links aren't used to spot duplicates (an admin may have
         // typed any page), only suggestions' links are.
         var eventRows = await db.Events.AsNoTracking().Where(e => e.Start >= from || e.Recurrence != "")
-            .Select(e => new { e.Id, e.Title, e.Start, e.End, e.Location, e.Recurrence, e.Link }).ToListAsync(ct);
+            .Select(e => new { e.Id, e.Title, e.Start, e.End, e.Location, e.Recurrence, e.ExcludedDates, e.Link }).ToListAsync(ct);
         var needLink = eventRows.Where(e => e.Recurrence == "" && e.Link == "").Select(e => e.Id).ToHashSet();
+        var eventIds = eventRows.Select(e => e.Id).ToHashSet();
         var events = eventRows.Select(e => new
         {
             e.Title, e.Start, e.End, e.Location, e.Recurrence, Link = "",
             NeedsLink = needLink.Contains(e.Id) ? e.Id : (Guid?)null,
+            EventId = (Guid?)e.Id, PendingId = (Guid?)null,
         });
         // Only suggestions from a venue's events list carry the event's own page; for others SourceUrl is the
         // whole events page (or empty), which says nothing about which event it was.
@@ -148,8 +174,9 @@ public class SuggestionBuilder
             .Select(s => new
             {
                 s.Title, s.Start, s.End, s.Location, s.Recurrence,
-                Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey || s.SourceKey == StructuredSourceKey ? s.SourceUrl : "",
-                s.Status, s.EventId,
+                Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey || s.SourceKey == StructuredSourceKey
+                       || s.SourceKey == EventsCalendarSourceKey ? s.SourceUrl : "",
+                s.Status, s.EventId, s.Id,
             })
             .ToListAsync(ct);
 
@@ -159,14 +186,30 @@ public class SuggestionBuilder
         {
             s.Title, s.Start, s.End, s.Location, s.Recurrence, s.Link,
             NeedsLink = s.Status == SuggestionStatus.Approved && s.EventId is { } id && needLink.Contains(id) ? s.EventId : null,
+            EventId = s.Status == SuggestionStatus.Approved && s.EventId is { } eid && eventIds.Contains(eid) ? s.EventId : null,
+            PendingId = s.Status == SuggestionStatus.Pending ? (Guid?)s.Id : null,
         }));
         foreach (var x in all)
         {
             foreach (var (start, _) in Series.Occurrences(x.Start, x.End, x.Recurrence, string.Empty,
                          today.AddDays(-1), today.AddDays(maxDaysAhead + 7)))
             {
-                known.Add(new KnownEvent(x.Title, start, x.Location, x.Link, x.NeedsLink));
+                known.Add(new KnownEvent(x.Title, start, x.Location, x.Link, x.NeedsLink, x.EventId, x.PendingId));
             }
+        }
+
+        var series = new List<KnownSeries>();
+        foreach (var e in eventRows.Where(e => e.Recurrence != "" && e.Location.Trim() != ""))
+        {
+            if (!RecurrenceRule.TryParse(e.Recurrence, out var rule, out _)) continue;
+            var first = DateOnly.FromDateTime(e.Start);
+            rule = rule.ForStart(first);
+            DateOnly? last = rule.Until is not null || rule.Count is not null
+                ? rule.Dates(first, first, first.AddDays(11_000)).Select(d => (DateOnly?)d).LastOrDefault() ?? first
+                : null;
+            var dates = Series.Occurrences(e.Start, e.End, e.Recurrence, e.ExcludedDates, today.AddDays(-1), today.AddDays(maxDaysAhead + 7))
+                .Select(o => DateOnly.FromDateTime(o.Start)).ToHashSet();
+            series.Add(new KnownSeries(e.Id, e.Title, e.Location, first, last, dates));
         }
 
         return new SuggestionBuilder(
@@ -175,6 +218,7 @@ public class SuggestionBuilder
             await db.Categories.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToListAsync(ct),
             await db.Locations.AsNoTracking().OrderBy(l => l.Name).ToListAsync(ct),
             known,
+            series,
             today,
             maxDaysAhead);
     }
@@ -187,7 +231,9 @@ public class SuggestionBuilder
         Func<string, CancellationToken, Task<byte[]?>>? download = null)
     {
         var added = new List<EventSuggestion>();
-        int duplicates = 0, outOfRange = 0, linksAdded = 0;
+        int duplicates = 0, outOfRange = 0, linksAdded = 0, updated = 0;
+        var refresh = CanRefresh(sourceKey);
+        var seriesFound = new Dictionary<KnownSeries, List<FoundEvent>>();
         var savedImages = new Dictionary<int, string>();
         var downloaded = new Dictionary<string, string>();
         var lastDay = Today.AddDays(maxDaysAhead);
@@ -226,10 +272,18 @@ public class SuggestionBuilder
             }
 
             var (locationId, locationName) = PickLocation(location, f.Venue);
+            if (SeriesOf(f.Title, locationName, date) is { } onCalendar)
+            {
+                duplicates++;
+                if (!seriesFound.TryGetValue(onCalendar, out var list)) seriesFound[onCalendar] = list = [];
+                list.Add(f);
+                continue;
+            }
             if (IsKnown(f, locationName, lastDay))
             {
                 duplicates++;
                 if (await AddLinkAsync(f, locationName, sourceUrl, ct)) linksAdded++;
+                if (refresh) updated += await RefreshKnownAsync(f, locationName, download, ct);
                 continue;
             }
             fresh.Add(new Candidate(f, locationId, locationName));
@@ -250,6 +304,7 @@ public class SuggestionBuilder
             if (!Categories.Contains(category)) category = string.Empty;
 
             var image = string.Empty;
+            var imageUrl = string.Empty;
             if (f.ImageNumber >= 1 && f.ImageNumber <= postImages.Count)
             {
                 if (!savedImages.TryGetValue(f.ImageNumber, out var name))
@@ -268,6 +323,7 @@ public class SuggestionBuilder
                     downloaded[f.ImageUrl] = name;
                 }
                 image = name;
+                if (name.Length > 0) imageUrl = Cut(f.ImageUrl, SuggestionBuilderLimits.ImageUrlMax);
             }
 
             var notes = f.Notes;
@@ -290,6 +346,7 @@ public class SuggestionBuilder
                 Description = Cut(f.Description, EventLimits.DescriptionMax),
                 Category = category,
                 Image = image,
+                ImageUrl = imageUrl,
                 Start = f.Start,
                 End = f.End,
                 Recurrence = f.Recurrence,
@@ -312,7 +369,222 @@ public class SuggestionBuilder
             added.Add(suggestion);
         }
 
-        return new AddResult(added, duplicates, outOfRange, merged, linksAdded);
+        foreach (var (s, found) in seriesFound)
+        {
+            if (await UpdateSeriesLinkAsync(s, found, sourceUrl, ct)) linksAdded++;
+            NoteSeriesDifferences(s, found);
+            // The series takes the description and flyer of its next date, like its link.
+            var next = found.Where(f => DateOnly.FromDateTime(f.Start) >= Today).MinBy(f => f.Start);
+            if (refresh && next is not null && await RefreshEventAsync(s.Id, next, download, ct)) updated++;
+        }
+
+        return new AddResult(added, duplicates, outOfRange, merged, linksAdded, updated);
+    }
+
+    /// <summary>Flyer files replaced by newer ones this check, to delete once saved if nothing else uses them. Clears them.</summary>
+    public List<string> TakeReplacedImages()
+    {
+        var list = replacedImages.Distinct().ToList();
+        replacedImages.Clear();
+        return list;
+    }
+
+    // Updates come only from sources read without Claude: Claude rewords descriptions each time it reads a page, which
+    // would look like a change on every check.
+    private static bool CanRefresh(string sourceKey) => HasOwnPage(sourceKey) || sourceKey == RegularNightsSourceKey;
+
+    // A found event that's already known: update its description and flyer where the venue changed or added them, on
+    // the waiting suggestion and/or the calendar event it matches. Matching as for links: the same own page decides;
+    // else only when one event (and at most one waiting suggestion) matches by date and title. Returns how many changed.
+    private async Task<int> RefreshKnownAsync(FoundEvent f, string locationName,
+        Func<string, CancellationToken, Task<byte[]?>>? download, CancellationToken ct)
+    {
+        var link = f.Link.Trim();
+        var matches = known.Where(k => (k.EventId is not null || k.PendingSuggestionId is not null)
+                                       && k.LooksLike(f.Title, f.Start, locationName, link)).ToList();
+        var exact = matches.Where(k => link.Length > 0 && k.Link == link).ToList();
+        if (exact.Count > 0) matches = exact;
+
+        var eventIds = matches.Select(k => k.EventId).OfType<Guid>().Distinct().ToList();
+        var pendingIds = matches.Select(k => k.PendingSuggestionId).OfType<Guid>().Distinct().ToList();
+        if (eventIds.Count > 1 || pendingIds.Count > 1) return 0;
+
+        var changed = 0;
+        if (pendingIds.Count == 1 && await RefreshPendingAsync(pendingIds[0], f, download, ct)) changed++;
+        if (eventIds.Count == 1 && await RefreshEventAsync(eventIds[0], f, download, ct)) changed++;
+        return changed;
+    }
+
+    // A waiting suggestion: nobody has edited it, so take the venue's description and flyer as they are now.
+    private async Task<bool> RefreshPendingAsync(Guid id, FoundEvent f, Func<string, CancellationToken, Task<byte[]?>>? download,
+        CancellationToken ct)
+    {
+        if (!refreshed.Add(id)) return false;
+        var s = await db.EventSuggestions.FindAsync([id], ct);
+        if (s is null || s.Status != SuggestionStatus.Pending) return false;
+
+        var changed = false;
+        var description = Cut(f.Description, EventLimits.DescriptionMax);
+        if (description.Length > 0 && !SameText(description, s.Description))
+        {
+            s.Description = description;
+            changed = true;
+        }
+
+        var url = Cut(f.ImageUrl, SuggestionBuilderLimits.ImageUrlMax);
+        if (url.Length > 0 && url != s.ImageUrl)
+        {
+            if (s.Image.Length > 0 && s.ImageUrl.Length == 0)
+            {
+                s.ImageUrl = url; // found before flyer addresses were kept: remember this one to compare next time
+            }
+            else if (await DownloadAsync(url, download, ct) is { } image)
+            {
+                if (s.Image.Length > 0) replacedImages.Add(s.Image);
+                (s.Image, s.ImageUrl) = (image, url);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    // A calendar event: fill an empty description or flyer; replace them only while they're still what the bot found
+    // before (kept on the approved suggestion the event came from), so the admin's own edits are never overwritten.
+    // Events added by hand (no suggestion) only get what's missing.
+    private async Task<bool> RefreshEventAsync(Guid id, FoundEvent f, Func<string, CancellationToken, Task<byte[]?>>? download,
+        CancellationToken ct)
+    {
+        if (!refreshed.Add(id)) return false;
+        var e = await db.Events.FindAsync([id], ct);
+        if (e is null) return false;
+        var found = await db.EventSuggestions
+            .Where(s => s.EventId == id && s.Status == SuggestionStatus.Approved)
+            .OrderByDescending(s => s.ReviewedUtc)
+            .FirstOrDefaultAsync(ct);
+
+        var changed = false;
+        var description = Cut(f.Description, EventLimits.DescriptionMax);
+        if (description.Length > 0)
+        {
+            var untouched = found is not null && SameText(e.Description, found.Description);
+            if (e.Description.Length == 0 || (untouched && !SameText(description, found!.Description)))
+            {
+                e.Description = description;
+                changed = true;
+            }
+            if (found is not null) found.Description = description;
+        }
+
+        var url = Cut(f.ImageUrl, SuggestionBuilderLimits.ImageUrlMax);
+        if (url.Length > 0)
+        {
+            // A new flyer address, and the event still shows the flyer the bot gave it (not one the admin swapped in).
+            var newFlyer = found is not null && found.ImageUrl.Length > 0 && found.ImageUrl != url && e.Image == found.Image;
+            if ((e.Image.Length == 0 || newFlyer) && await DownloadAsync(url, download, ct) is { } image)
+            {
+                if (e.Image.Length > 0) replacedImages.Add(e.Image);
+                e.Image = image;
+                if (found is not null) found.Image = image;
+                changed = true;
+            }
+            if (found is not null) found.ImageUrl = url;
+        }
+
+        if (changed) e.UpdatedUtc = DateTime.UtcNow;
+        return changed;
+    }
+
+    private async Task<string?> DownloadAsync(string url, Func<string, CancellationToken, Task<byte[]?>>? download, CancellationToken ct)
+    {
+        if (download is null) return null;
+        var bytes = await download(url, ct);
+        if (bytes is null) return null;
+        var name = await images.SaveAsync(bytes, ct);
+        return string.IsNullOrEmpty(name) ? null : name;
+    }
+
+    // Same text apart from spacing (so re-reading a page doesn't count as a change).
+    private static bool SameText(string a, string b) =>
+        string.Join(' ', a.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        == string.Join(' ', b.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>Notes about repeating events whose dates differ from the venue's, for the check log. Clears them.</summary>
+    public List<string> TakeSeriesNotes()
+    {
+        var notes = seriesNotes.ToList();
+        seriesNotes.Clear();
+        return notes;
+    }
+
+    /// <summary>
+    /// Dismisses waiting suggestions that are dates of a repeating event on the calendar (see KnownSeries), e.g. ones
+    /// found before the admin made the repeating event. Returns them; the caller saves and cleans up their images.
+    /// </summary>
+    public async Task<List<EventSuggestion>> DismissPendingCoveredBySeriesAsync(CancellationToken ct)
+    {
+        var covered = new List<EventSuggestion>();
+        if (series.Count == 0) return covered;
+        var now = DateTime.UtcNow;
+        foreach (var s in await db.EventSuggestions.Where(s => s.Status == SuggestionStatus.Pending).ToListAsync(ct))
+        {
+            if (SeriesOf(s.Title, s.Location, DateOnly.FromDateTime(s.Start)) is null) continue;
+            s.Status = SuggestionStatus.Dismissed;
+            s.ReviewedUtc = now;
+            covered.Add(s);
+        }
+        return covered;
+    }
+
+    // The repeating event on the calendar that a found event belongs to, if any.
+    private KnownSeries? SeriesOf(string title, string locationName, DateOnly date) =>
+        series.FirstOrDefault(s => date >= s.First && (s.Last is null || date <= s.Last)
+                                   && EventLimits.SameLocation(s.Location, locationName)
+                                   && KnownEvent.SimilarTitles(s.Title, title));
+
+    // Gives a repeating event the link of its next date found (venues like Asylum have one page per date). An empty
+    // link is filled; a link to the same site (an earlier date's page) is moved on; a link to another site is the
+    // admin's choice and is kept. The caller saves.
+    private async Task<bool> UpdateSeriesLinkAsync(KnownSeries s, List<FoundEvent> found, string sourceUrl, CancellationToken ct)
+    {
+        var link = found
+            .Where(f => DateOnly.FromDateTime(f.Start) >= Today)
+            .OrderBy(f => f.Start)
+            .Select(f => f.Link.Trim())
+            .FirstOrDefault(l => l.Length > 0 && l.Length <= EventLimits.UrlMax && l != sourceUrl && EventLimits.IsWebUrl(l));
+        if (link is null) return false;
+
+        var e = await db.Events.FindAsync([s.Id], ct);
+        if (e is null || e.Link == link) return false;
+        if (e.Link.Length > 0 && (!Uri.TryCreate(e.Link, UriKind.Absolute, out var current)
+                                  || !current.Host.Equals(new Uri(link).Host, StringComparison.OrdinalIgnoreCase))) return false;
+        e.Link = link;
+        e.UpdatedUtc = DateTime.UtcNow;
+        return true;
+    }
+
+    // "SCULPT & SIP: the venue lists Jan 7, May 13, which your repeating event doesn't have; yours has Dec 31, which
+    // the venue doesn't list." Only within the dates the venue's list covers.
+    private void NoteSeriesDifferences(KnownSeries s, List<FoundEvent> found)
+    {
+        var listed = found.Select(f => DateOnly.FromDateTime(f.Start)).Where(d => d >= Today).ToHashSet();
+        if (listed.Count == 0) return;
+        var extra = listed.Where(d => !s.Dates.Contains(d)).Order().ToList();
+        var (from, to) = (listed.Min(), listed.Max());
+        var missing = listed.Count >= 2
+            ? s.Dates.Where(d => d >= from && d <= to && !listed.Contains(d)).Order().ToList()
+            : [];
+        if (extra.Count == 0 && missing.Count == 0) return;
+
+        var parts = new List<string>();
+        if (extra.Count > 0) parts.Add($"the venue lists {Days(extra)}, which your repeating event doesn't have");
+        if (missing.Count > 0) parts.Add($"yours has {Days(missing)}, which the venue doesn't list");
+        seriesNotes.Add($"{s.Title}: {string.Join("; ", parts)}.");
+
+        static string Days(List<DateOnly> days)
+        {
+            var shown = days.Take(6).Select(d => d.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture));
+            return string.Join(", ", shown) + (days.Count > 6 ? $" and {days.Count - 6} more" : "");
+        }
     }
 
     // A found event that's already on the calendar: if it's a one-off event with no link yet, give it the event's own

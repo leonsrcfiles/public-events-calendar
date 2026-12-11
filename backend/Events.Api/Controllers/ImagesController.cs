@@ -42,10 +42,13 @@ public class ImagesController(EventImages images, ILogger<ImagesController> logg
     }
 
     // Public: names are random and never reused, so browsers may cache them for good.
+    // In Azure, images live in the public blob container and the site links to them there; this just redirects.
     [HttpGet("{name}")]
     [AllowAnonymous]
     public IActionResult Get(string name)
     {
+        if (images.PublicUrl(name) is { } url) return Redirect(url.ToString());
+
         var path = images.FullPath(name);
         if (path is null) return NotFound();
 

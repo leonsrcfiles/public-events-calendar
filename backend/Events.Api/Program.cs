@@ -15,16 +15,32 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 
-// ---------- Database ----------
+// ---------- Database: SQLite locally, Azure SQL in Azure (Database:Provider = SqlServer) ----------
+var useSqlServer = string.Equals(builder.Configuration["Database:Provider"], "SqlServer", StringComparison.OrdinalIgnoreCase);
 builder.Services.AddDbContext<EventsDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("Events")));
+{
+    var connectionString = builder.Configuration.GetConnectionString("Events");
+    if (useSqlServer)
+    {
+        // The free Azure SQL database pauses when idle; the first connection waits while it resumes.
+        options.UseSqlServer(connectionString, sql => sql
+            .EnableRetryOnFailure(maxRetryCount: 6, maxRetryDelay: TimeSpan.FromSeconds(30), errorNumbersToAdd: null)
+            .CommandTimeout(60));
+    }
+    else
+    {
+        options.UseSqlite(connectionString);
+    }
+});
 
 // ---------- Email (contact form) ----------
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.Section));
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
-// ---------- Event images (uploaded by admins, stored on disk) ----------
+// ---------- Public files: event images and the calendar snapshot (Blob Storage in Azure, images on disk locally) ----------
+builder.Services.AddSingleton<PublicStorage>();
 builder.Services.AddSingleton<EventImages>();
+builder.Services.AddSingleton<PublicSnapshot>();
 
 // ---------- Event bot: reads locations' events pages (and pasted posts) with Claude, saves events for review ----------
 builder.Services.Configure<EventBotOptions>(builder.Configuration.GetSection(EventBotOptions.Section));
@@ -136,6 +152,25 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+var snapshot = app.Services.GetRequiredService<PublicSnapshot>();
+
+// One-off Azure setup commands (see Data/AzureSetupCommands.cs), run from an admin's computer.
+if (args.Length > 0 && AzureSetupCommands.Names.Contains(args[0]))
+{
+    return await AzureSetupCommands.RunAsync(args[0], app);
+}
+
+// The scheduled bot job in Azure: check every location once, refresh the public snapshot, exit.
+if (args.Contains("--run-bot"))
+{
+    var finished = await app.Services.GetRequiredService<EventBot>().RunNowAsync("daily", app.Lifetime.ApplicationStopping);
+    await snapshot.PublishAsync();
+    return finished ? 0 : 1;
+}
+
+// The snapshot may be missing or older than the data (first start, a deploy): write it now.
+_ = Task.Run(() => snapshot.TryPublishAsync());
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi().AllowAnonymous();
@@ -164,6 +199,21 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// After an admin changes anything, rewrite the public snapshot that visitors' browsers read.
+app.Use(async (context, next) =>
+{
+    await next();
+    var method = context.Request.Method;
+    if (snapshot.Enabled
+        && !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method) && !HttpMethods.IsOptions(method)
+        && context.Response.StatusCode < 300
+        && context.User.IsInRole(AuthPolicies.AdminRole))
+    {
+        _ = Task.Run(() => snapshot.TryPublishAsync());
+    }
+});
+
 app.MapControllers();
 
-app.Run();
+await app.RunAsync();
+return 0;

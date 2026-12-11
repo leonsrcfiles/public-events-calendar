@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type ClipboardEvent, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type ClipboardEvent, type FormEvent } from 'react';
 import {
   imageSrc,
   imagesApi,
@@ -9,6 +9,7 @@ import {
 import type { Category } from '../api/categories';
 import { isWebUrl, sameLocation, type Location } from '../api/locations';
 import { categoriesOf, categoryBackground, readableTextColor } from '../categories';
+import { shapeOf, type ImageShape } from '../imageShape';
 import {
   describeRule,
   forStart,
@@ -110,6 +111,9 @@ export function EventForm({
   const [description, setDescription] = useState(base?.description ?? '');
   const [image, setImage] = useState(base?.image ?? '');
   const [link, setLink] = useState(base?.link ?? '');
+  // The image column is sized by the image's shape, like the event popup's; click the image to see it full screen.
+  const [imageShape, setImageShape] = useState<{ image: string; shape: ImageShape } | null>(null);
+  const [zoomed, setZoomed] = useState(false);
   // Repeating: the rule (null = doesn't repeat), how it ends, and the dates it skips.
   const [rule, setRule] = useState<RepeatRule | null>(() => {
     const parsed = parseRule(base?.recurrence);
@@ -255,6 +259,17 @@ export function EventForm({
   // On the calendar, an event in a listed category is painted with the category's color or gradient.
   const listedCategory = categories.find((c) => c.name === category);
 
+  useEffect(() => {
+    if (!zoomed) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomed(false);
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [zoomed]);
+
+  const shape = image && imageShape?.image === image ? imageShape.shape : 'square';
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -321,317 +336,360 @@ export function EventForm({
   }
 
   return (
-    <form className="event-form" onSubmit={handleSubmit} onPaste={handlePaste}>
+    <form
+      className={`event-form ${image ? `has-image image-${shape}` : 'no-image'}`}
+      onSubmit={handleSubmit}
+      onPaste={handlePaste}
+    >
       <h2>{heading ?? (event ? 'Edit event' : 'Add event')}</h2>
 
-      <label>
-        Title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
-      </label>
+      {/* On a desktop the form is three columns (details + categories · repeats + description · image, as big as in
+          the event popup), so it fits without scrolling; narrower screens get one column. */}
+      <div className="event-form-columns">
+        <div className="event-form-col">
+          <label>
+            Title
+            <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
+          </label>
 
-      <div className="form-row">
-        <label>
-          Starts
-          <input
-            type="datetime-local"
-            value={start}
-            onChange={(e) => handleStartChange(e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Ends (optional)
-          <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
-        </label>
-      </div>
-
-      {allowRepeat && (
-        <fieldset className="repeat-field">
-          <legend className="field-label">Repeats</legend>
-          <div className="repeat-row">
-            <select
-              value={rule?.freq ?? ''}
-              onChange={(e) => handleFrequencyChange(e.target.value as Frequency | '')}
-              aria-label="How often it repeats"
-            >
-              <option value="">Doesn't repeat</option>
-              <option value="WEEKLY">Weekly</option>
-              <option value="MONTHLY">Monthly</option>
-              <option value="DAILY">Daily</option>
-            </select>
-            {/* "Every 2 weeks" etc. only shows for an event that already has it: use weeks of the month instead. */}
-            {rule && rule.interval > 1 && (
-              <label className="repeat-inline">
-                every
-                <input
-                  type="number"
-                  min={1}
-                  max={MAX_INTERVAL}
-                  value={rule.interval}
-                  onChange={(e) => setRule({ ...rule, interval: Math.max(1, Number(e.target.value) || 1) })}
-                />
-                {rule.freq === 'DAILY' ? 'day(s)' : rule.freq === 'WEEKLY' ? 'week(s)' : 'month(s)'}
-              </label>
-            )}
+          <div className="form-row">
+            <label>
+              Starts
+              <input
+                type="datetime-local"
+                value={start}
+                onChange={(e) => handleStartChange(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Ends (optional)
+              <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+            </label>
           </div>
 
-          {rule?.freq === 'WEEKLY' && (
-            <div className="weekday-picker" role="group" aria-label="Days of the week">
-              {WEEK_ORDER.map((day) => (
-                <button
-                  key={day}
-                  type="button"
-                  className={`weekday-button ${rule.weekdays.includes(day) ? 'active' : ''}`}
-                  aria-pressed={rule.weekdays.includes(day)}
-                  title={WEEKDAY_NAMES[day]}
-                  onClick={() => toggleWeekday(day)}
-                >
-                  {WEEKDAY_SHORT[day]}
-                </button>
+          <label>
+            Location
+            <select value={location} onChange={(e) => setLocation(e.target.value)}>
+              <option value="">No location</option>
+              {locations.map((l) => (
+                <option key={l.id} value={l.name}>
+                  {l.name}
+                </option>
               ))}
+              {/* An older event can have a typed-in location that isn't listed: keep it selectable. */}
+              {location && !locations.some((l) => l.name === location) && (
+                <option value={location}>{location} (not in list)</option>
+              )}
+            </select>
+            <span className="field-hint">Missing a place? Add it under Locations.</span>
+          </label>
+
+          <label>
+            Link to the event (optional)
+            <input
+              type="url"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+              placeholder="https://…"
+              maxLength={500}
+            />
+            <span className="field-hint">Tickets, Partiful or the venue's page for it. Shown as "More info" in the popup.</span>
+          </label>
+
+          <fieldset className="category-picker">
+            <legend>Categories</legend>
+            <div className="category-chips">
+              {chipNames.map((name) => {
+                const listed = categories.find((c) => c.name === name);
+                const on = picked.includes(name);
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className={`category-chip ${on ? 'on' : ''}`}
+                    aria-pressed={on}
+                    onClick={() => togglePicked(name)}
+                    style={
+                      listed
+                        ? on
+                          ? {
+                              backgroundColor: listed.color,
+                              backgroundImage: listed.gradientColor ? categoryBackground(listed) : 'none',
+                              color: readableTextColor(listed),
+                            }
+                          : { borderColor: listed.color }
+                        : undefined
+                    }
+                  >
+                    {name}
+                    {!listed && ' (not in list)'}
+                  </button>
+                );
+              })}
             </div>
-          )}
 
-          {rule?.freq === 'MONTHLY' && (
-            <>
-              <select
-                value={monthlyMode}
-                onChange={(e) => setRule(monthlyFor(rule, e.target.value as MonthlyMode, ruleDate))}
-                aria-label="Which day of the month"
-              >
-                <option value="weeks">On certain weeks, like the 1st and 3rd Monday</option>
-                <option value="day">On day {Number(ruleDate.slice(8, 10))} of the month</option>
-              </select>
-              {monthlyMode === 'weeks' && (
-                <>
-                  <div className="weekday-picker" role="group" aria-label="Weeks of the month">
-                    {MONTH_WEEKS.map((week) => (
-                      <button
-                        key={week}
-                        type="button"
-                        className={`weekday-button ${monthWeeks.includes(week) ? 'active' : ''}`}
-                        aria-pressed={monthWeeks.includes(week)}
-                        onClick={() => toggleMonthWeek(week)}
-                      >
-                        {week === -1 ? 'Last' : ordinal(week)}
-                      </button>
+            <div className="form-row">
+              {picked.length > 1 && (
+                <label>
+                  Color from
+                  <select value={category} onChange={(e) => handleCategoryChange(e.target.value)}>
+                    {picked.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
                     ))}
-                  </div>
-                  <div className="weekday-picker" role="group" aria-label="Days of the week">
-                    {WEEK_ORDER.map((day) => (
-                      <button
-                        key={day}
-                        type="button"
-                        className={`weekday-button ${monthDays.includes(day) ? 'active' : ''}`}
-                        aria-pressed={monthDays.includes(day)}
-                        title={WEEKDAY_NAMES[day]}
-                        onClick={() => toggleMonthDay(day)}
-                      >
-                        {WEEKDAY_SHORT[day]}
-                      </button>
-                    ))}
-                  </div>
-                </>
+                  </select>
+                </label>
               )}
-            </>
-          )}
-
-          {rule && (
-            <div className="repeat-row">
-              <select value={endMode} onChange={(e) => setEndMode(e.target.value as EndMode)} aria-label="When it ends">
-                <option value="never">No end date</option>
-                <option value="until">Ends on…</option>
-                <option value="count">Ends after…</option>
-              </select>
-              {endMode === 'until' && (
-                <input type="date" value={until} min={startDate} onChange={(e) => setUntil(e.target.value)} aria-label="Last date" />
-              )}
-              {endMode === 'count' && (
-                <label className="repeat-inline">
-                  <input
-                    type="number"
-                    min={1}
-                    max={MAX_COUNT}
-                    value={count}
-                    onChange={(e) => setCount(e.target.value)}
+              {listedCategory ? (
+                <div className="color-field">
+                  <span className="field-label">Color</span>
+                  <span
+                    className="category-fill-preview"
+                    style={{ background: categoryBackground(listedCategory) }}
+                    title={`Uses the ${listedCategory.name} color. Change it under Categories.`}
                   />
-                  times
+                </div>
+              ) : (
+                <label className="color-field">
+                  Color
+                  <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
                 </label>
               )}
             </div>
-          )}
+            <span className="field-hint">
+              {picked.length > 1
+                ? 'The event shows under every category picked, in the color of the one chosen above.'
+                : 'Pick one or more. The first one picked colors the event.'}
+            </span>
+          </fieldset>
+        </div>
 
-          {rule && repeatPreview && (
-            <p className="field-hint">
-              {repeatPreview.text}.{' '}
-              {repeatPreview.dates.length > 0 && <>Next: {repeatPreview.dates.map((d) => formatDay(d)).join(' · ')}</>}
-              {repeatPreview.dates[0] && repeatPreview.dates[0] !== startDate && (
-                <> (it starts {formatDay(repeatPreview.dates[0])}, the first matching day)</>
-              )}
-            </p>
-          )}
-
-          {rule && skipped.length > 0 && (
-            <div className="skipped-dates">
-              <span className="field-hint">Skipped:</span>
-              {skipped.map((d) => (
-                <span key={d} className="skipped-date">
-                  {formatDay(d, true)}
-                  <button
-                    type="button"
-                    aria-label={`Bring back ${formatDay(d, true)}`}
-                    title="Bring this date back"
-                    onClick={() => setSkipped(skipped.filter((x) => x !== d))}
+        <div className="event-form-col">
+          {allowRepeat && (
+            <fieldset className="repeat-field">
+              <legend className="field-label">Repeats</legend>
+              <div className="repeat-row">
+                <select
+                  value={rule?.freq ?? ''}
+                  onChange={(e) => handleFrequencyChange(e.target.value as Frequency | '')}
+                  aria-label="How often it repeats"
+                >
+                  <option value="">Doesn't repeat</option>
+                  <option value="WEEKLY">Weekly</option>
+                  <option value="MONTHLY">Monthly</option>
+                  <option value="DAILY">Daily</option>
+                </select>
+                {/* Weekly: every week or every other week (counted from the start date's week). */}
+                {rule?.freq === 'WEEKLY' && rule.interval <= 2 && (
+                  <select
+                    value={rule.interval}
+                    onChange={(e) => setRule({ ...rule, interval: Number(e.target.value) })}
+                    aria-label="Every week or every other week"
                   >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
+                    <option value={1}>Every week</option>
+                    <option value={2}>Every other week</option>
+                  </select>
+                )}
+                {/* Other "every N" repeats only show for an event that already has one (older data). */}
+                {rule && rule.interval > 1 && !(rule.freq === 'WEEKLY' && rule.interval <= 2) && (
+                  <label className="repeat-inline">
+                    every
+                    <input
+                      type="number"
+                      min={1}
+                      max={MAX_INTERVAL}
+                      value={rule.interval}
+                      onChange={(e) => setRule({ ...rule, interval: Math.max(1, Number(e.target.value) || 1) })}
+                    />
+                    {rule.freq === 'DAILY' ? 'day(s)' : rule.freq === 'WEEKLY' ? 'week(s)' : 'month(s)'}
+                  </label>
+                )}
+              </div>
+
+              {rule?.freq === 'WEEKLY' && (
+                <div className="weekday-picker" role="group" aria-label="Days of the week">
+                  {WEEK_ORDER.map((day) => (
+                    <button
+                      key={day}
+                      type="button"
+                      className={`weekday-button ${rule.weekdays.includes(day) ? 'active' : ''}`}
+                      aria-pressed={rule.weekdays.includes(day)}
+                      title={WEEKDAY_NAMES[day]}
+                      onClick={() => toggleWeekday(day)}
+                    >
+                      {WEEKDAY_SHORT[day]}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {rule?.freq === 'MONTHLY' && (
+                <>
+                  <select
+                    value={monthlyMode}
+                    onChange={(e) => setRule(monthlyFor(rule, e.target.value as MonthlyMode, ruleDate))}
+                    aria-label="Which day of the month"
+                  >
+                    <option value="weeks">On certain weeks, like the 1st and 3rd Monday</option>
+                    <option value="day">On day {Number(ruleDate.slice(8, 10))} of the month</option>
+                  </select>
+                  {monthlyMode === 'weeks' && (
+                    <>
+                      <div className="weekday-picker" role="group" aria-label="Weeks of the month">
+                        {MONTH_WEEKS.map((week) => (
+                          <button
+                            key={week}
+                            type="button"
+                            className={`weekday-button ${monthWeeks.includes(week) ? 'active' : ''}`}
+                            aria-pressed={monthWeeks.includes(week)}
+                            onClick={() => toggleMonthWeek(week)}
+                          >
+                            {week === -1 ? 'Last' : ordinal(week)}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="weekday-picker" role="group" aria-label="Days of the week">
+                        {WEEK_ORDER.map((day) => (
+                          <button
+                            key={day}
+                            type="button"
+                            className={`weekday-button ${monthDays.includes(day) ? 'active' : ''}`}
+                            aria-pressed={monthDays.includes(day)}
+                            title={WEEKDAY_NAMES[day]}
+                            onClick={() => toggleMonthDay(day)}
+                          >
+                            {WEEKDAY_SHORT[day]}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              {rule && (
+                <div className="repeat-row">
+                  <select value={endMode} onChange={(e) => setEndMode(e.target.value as EndMode)} aria-label="When it ends">
+                    <option value="never">No end date</option>
+                    <option value="until">Ends on…</option>
+                    <option value="count">Ends after…</option>
+                  </select>
+                  {endMode === 'until' && (
+                    <input type="date" value={until} min={startDate} onChange={(e) => setUntil(e.target.value)} aria-label="Last date" />
+                  )}
+                  {endMode === 'count' && (
+                    <label className="repeat-inline">
+                      <input
+                        type="number"
+                        min={1}
+                        max={MAX_COUNT}
+                        value={count}
+                        onChange={(e) => setCount(e.target.value)}
+                      />
+                      times
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {rule && repeatPreview && (
+                <p className="field-hint">
+                  {repeatPreview.text}.{' '}
+                  {repeatPreview.dates.length > 0 && <>Next: {repeatPreview.dates.map((d) => formatDay(d)).join(' · ')}</>}
+                  {repeatPreview.dates[0] && repeatPreview.dates[0] !== startDate && (
+                    <> (it starts {formatDay(repeatPreview.dates[0])}, the first matching day)</>
+                  )}
+                </p>
+              )}
+
+              {rule && skipped.length > 0 && (
+                <div className="skipped-dates">
+                  <span className="field-hint">Skipped:</span>
+                  {skipped.map((d) => (
+                    <span key={d} className="skipped-date">
+                      {formatDay(d, true)}
+                      <button
+                        type="button"
+                        aria-label={`Bring back ${formatDay(d, true)}`}
+                        title="Bring this date back"
+                        onClick={() => setSkipped(skipped.filter((x) => x !== d))}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </fieldset>
           )}
-        </fieldset>
-      )}
 
-      <fieldset className="category-picker">
-        <legend>Categories</legend>
-        <div className="category-chips">
-          {chipNames.map((name) => {
-            const listed = categories.find((c) => c.name === name);
-            const on = picked.includes(name);
-            return (
-              <button
-                key={name}
-                type="button"
-                className={`category-chip ${on ? 'on' : ''}`}
-                aria-pressed={on}
-                onClick={() => togglePicked(name)}
-                style={
-                  listed
-                    ? on
-                      ? {
-                          backgroundColor: listed.color,
-                          backgroundImage: listed.gradientColor ? categoryBackground(listed) : 'none',
-                          color: readableTextColor(listed),
-                        }
-                      : { borderColor: listed.color }
-                    : undefined
-                }
-              >
-                {name}
-                {!listed && ' (not in list)'}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="form-row">
-          {picked.length > 1 && (
-            <label>
-              Color from
-              <select value={category} onChange={(e) => handleCategoryChange(e.target.value)}>
-                {picked.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {listedCategory ? (
-            <div className="color-field">
-              <span className="field-label">Color</span>
-              <span
-                className="category-fill-preview"
-                style={{ background: categoryBackground(listedCategory) }}
-                title={`Uses the ${listedCategory.name} color. Change it under Categories.`}
-              />
-            </div>
-          ) : (
-            <label className="color-field">
-              Color
-              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-            </label>
-          )}
-        </div>
-        <span className="field-hint">
-          {picked.length > 1
-            ? 'The event shows under every category picked, in the color of the one chosen above.'
-            : 'Pick one or more. The first one picked colors the event.'}
-        </span>
-      </fieldset>
-
-      <label>
-        Location
-        <select value={location} onChange={(e) => setLocation(e.target.value)}>
-          <option value="">No location</option>
-          {locations.map((l) => (
-            <option key={l.id} value={l.name}>
-              {l.name}
-            </option>
-          ))}
-          {/* An older event can have a typed-in location that isn't listed: keep it selectable. */}
-          {location && !locations.some((l) => l.name === location) && (
-            <option value={location}>{location} (not in list)</option>
-          )}
-        </select>
-        <span className="field-hint">Missing a place? Add it under Locations.</span>
-      </label>
-
-      <label>
-        Link to the event (optional)
-        <input
-          type="url"
-          value={link}
-          onChange={(e) => setLink(e.target.value)}
-          placeholder="https://…"
-          maxLength={500}
-        />
-        <span className="field-hint">Tickets, Partiful or the venue's page for it. Shown as "More info" in the popup.</span>
-      </label>
-
-      <label>
-        Description
-        <textarea
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          rows={4}
-          maxLength={4000}
-        />
-      </label>
-
-      <div className="image-field">
-        <span className="field-label">Image or GIF (optional)</span>
-        {image && <img className="image-field-preview" src={imageSrc(image)} alt="" />}
-        <div className="image-field-actions">
-          <label className="secondary-button file-button">
-            {uploading ? 'Uploading…' : image ? 'Replace image' : 'Upload image'}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/gif,image/webp"
-              onChange={(e) => void handleImageChange(e)}
-              disabled={uploading || saving}
+          <label>
+            Description
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={4}
+              maxLength={4000}
             />
           </label>
-          {image && (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => setImage('')}
-              disabled={uploading || saving}
+        </div>
+
+        <div className="event-form-col event-form-image-col">
+          <div className="image-field">
+            <span className="field-label">Image or GIF (optional)</span>
+            {image && (
+              <>
+                <button
+                  type="button"
+                  className="image-field-zoom"
+                  onClick={() => setZoomed(true)}
+                  aria-label="Show the image full screen"
+                >
+                  <img
+                    className="image-field-preview"
+                    src={imageSrc(image)}
+                    alt=""
+                    onLoad={(e) => setImageShape({ image, shape: shapeOf(e.currentTarget) })}
+                  />
+                </button>
+              </>
+            )}
+            <div className="image-field-actions">
+              <label className="secondary-button file-button">
+                {uploading ? 'Uploading…' : image ? 'Replace image' : 'Upload image'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  onChange={(e) => void handleImageChange(e)}
+                  disabled={uploading || saving}
+                />
+              </label>
+              {image && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setImage('')}
+                  disabled={uploading || saving}
+                >
+                  Remove image
+                </button>
+              )}
+            </div>
+            <div
+              className="paste-zone"
+              tabIndex={0}
+              role="button"
+              aria-label="Paste an image: click here, then press Control V"
             >
-              Remove image
-            </button>
-          )}
+              {uploading ? 'Uploading…' : 'Or click here and press Ctrl+V to paste a copied image'}
+            </div>
+            <span className="image-field-hint">
+              {image && 'Click the image to enlarge it. '}JPEG, PNG, GIF or WebP, up to 10 MB.
+            </span>
+          </div>
         </div>
-        <div
-          className="paste-zone"
-          tabIndex={0}
-          role="button"
-          aria-label="Paste an image: click here, then press Control V"
-        >
-          {uploading ? 'Uploading…' : 'Or click here and press Ctrl+V to paste a copied image'}
-        </div>
-        <span className="image-field-hint">JPEG, PNG, GIF or WebP, up to 10 MB.</span>
       </div>
 
       {error && <p className="form-error">{error}</p>}
@@ -644,6 +702,17 @@ export function EventForm({
           {saving ? 'Saving…' : submitLabel ?? (event ? 'Save changes' : 'Add event')}
         </button>
       </div>
+
+      {zoomed && image && (
+        <div
+          className="image-lightbox"
+          onClick={() => setZoomed(false)}
+          role="dialog"
+          aria-label="Event image, full screen. Click or press Escape to close."
+        >
+          <img src={imageSrc(image)} alt="" />
+        </div>
+      )}
     </form>
   );
 }

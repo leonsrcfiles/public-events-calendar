@@ -1433,11 +1433,21 @@ div.color-field {
 .image-field-preview {
   display: block;
   max-width: 100%;
-  max-height: 200px;
+  max-height: 60vh;
   object-fit: contain;
   align-self: flex-start;
   border: 1px solid var(--line);
   background: #000;
+}
+
+.image-field-zoom {
+  display: block;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
 }
 
 .image-field-actions {
@@ -2062,4 +2072,154 @@ div.color-field {
 
 .category-picker .form-row {
   align-items: flex-end;
+}
+
+/* ───────────── Event form on a desktop: three columns, no scrolling ─────────────
+   1: title, times, location, link, categories · 2: repeats, description · 3: the image, its column sized by the
+   image's shape like the event popup's (tall 400px, square 440px, wide 580px; 300px with no image yet).
+   Below 1000px the columns stack into the usual single column. */
+
+@media (min-width: 1000px) {
+  .event-modal.wide:has(.event-form) {
+    max-width: 1180px;
+    padding: 22px 30px 18px;
+  }
+
+  .event-modal.wide:has(.event-form.image-tall) {
+    max-width: 1340px;
+  }
+
+  .event-modal.wide:has(.event-form.image-square) {
+    max-width: 1380px;
+  }
+
+  .event-modal.wide:has(.event-form.image-wide) {
+    max-width: 1520px;
+  }
+
+  .event-form {
+    --image-col: 300px;
+  }
+
+  .event-form.image-tall {
+    --image-col: 400px;
+  }
+
+  .event-form.image-square {
+    --image-col: 440px;
+  }
+
+  .event-form.image-wide {
+    --image-col: 580px;
+  }
+
+  .event-form h2 {
+    margin-bottom: 14px;
+    font-size: 26px;
+  }
+
+  .event-form-columns {
+    display: grid;
+    /* On smaller desktops the image column gives way first, so the other two stay usable. */
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, min(var(--image-col), 40%));
+    gap: 26px;
+    align-items: start;
+  }
+
+  .event-form-col {
+    min-width: 0;
+  }
+
+  .event-form-col label,
+  .event-form-col .category-picker,
+  .event-form-col .repeat-field,
+  .event-form-col .image-field {
+    margin-bottom: 10px;
+  }
+
+  .event-form-col .field-hint {
+    margin-top: -2px;
+  }
+
+  /* The two date-and-time boxes sit side by side when there's room, else one above the other. */
+  .event-form-col .form-row {
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+
+  .event-form-col .form-row > label {
+    min-width: 185px;
+  }
+
+  /* All seven weekdays on one row. */
+  .event-form-col .weekday-button {
+    min-width: 38px;
+    padding: 6px 4px;
+  }
+
+  .event-form-col textarea {
+    min-height: 150px;
+    resize: vertical;
+  }
+
+  /* As big as the event popup's image, leaving room below it for the buttons. */
+  .event-form-image-col .image-field-zoom,
+  .event-form-image-col .image-field-preview {
+    width: 100%;
+  }
+
+  /* Same size as the popup's on most screens; on short laptop screens it shrinks just enough to fit. */
+  .event-form-image-col .image-field-preview {
+    max-height: calc(100vh - 340px);
+  }
+
+  .event-form-col .image-field-actions .secondary-button {
+    padding: 10px 12px;
+    white-space: nowrap;
+  }
+
+  .event-form .form-error,
+  .event-form .form-actions {
+    margin-top: 6px;
+  }
+
+  .event-form .form-actions {
+    justify-content: flex-end;
+  }
+
+  .event-form .form-actions button {
+    width: auto;
+    min-width: 160px;
+  }
+}
+
+@media (min-width: 1000px) and (max-width: 1399px) {
+  .event-form-columns {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, min(var(--image-col), 34%));
+    gap: 22px;
+  }
+}
+
+/* To review: "Dismiss all" beside the Found events heading, with a one-line confirm */
+.found-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dismiss-all-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  font-size: 12px;
+  color: var(--paper);
+}
+
+.dismiss-all-confirm span {
+  flex: 1 1 260px;
 }

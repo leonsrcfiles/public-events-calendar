@@ -55,6 +55,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         suggestion.Property(s => s.Location).HasMaxLength(EventLimits.LocationMax);
         suggestion.Property(s => s.Category).HasMaxLength(EventLimits.CategoryMax);
         suggestion.Property(s => s.Image).HasMaxLength(64);
+        suggestion.Property(s => s.ImageUrl).HasMaxLength(SuggestionBuilderLimits.ImageUrlMax);
         suggestion.Property(s => s.Recurrence).HasMaxLength(Services.RecurrenceRule.MaxLength);
         suggestion.Property(s => s.SourceUrl).HasMaxLength(EventLimits.UrlMax);
         suggestion.Property(s => s.SourceKey).HasMaxLength(200);
@@ -105,4 +106,10 @@ public static class EventLimits
 
     public static bool IsWebUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+}
+
+public static class SuggestionBuilderLimits
+{
+    /// <summary>Longest flyer address remembered on a suggestion.</summary>
+    public const int ImageUrlMax = 1000;
 }

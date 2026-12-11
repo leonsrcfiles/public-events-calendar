@@ -55,7 +55,7 @@ export type PasteResult = {
   added: Suggestion[];
   /** Skipped: already on the calendar or waiting for review. */
   duplicates: number;
-  /** Skipped: in the past or more than six months ahead. */
+  /** Skipped: in the past or more than three months ahead (EventBot:MaxDaysAhead). */
   outOfRange: number;
 };
 
@@ -74,6 +74,9 @@ export const suggestionsApi = {
     ),
   dismiss: (id: string, token: string) =>
     request<void>(`/api/suggestions/${encodeURIComponent(id)}/dismiss`, { method: 'POST' }, token),
+  /** "Dismiss all": dismisses these suggestions (the ones on screen) and returns how many were still waiting. */
+  dismissMany: (ids: string[], token: string) =>
+    request<{ dismissed: number }>('/api/suggestions/dismiss', { method: 'POST', body: JSON.stringify({ ids }) }, token),
 };
 
 export const botApi = {

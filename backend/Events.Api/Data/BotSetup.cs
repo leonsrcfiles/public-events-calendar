@@ -11,7 +11,10 @@ public static class BotSetup
         EnsureTables(db);
 
         // A run that was going when the app stopped will never finish: close it.
-        foreach (var run in db.BotRuns.Where(r => r.FinishedUtc == null))
+        // In Azure the API and the daily bot job share the database and start separately, so a run that started
+        // recently may belong to the other one: only close runs more than two hours old there.
+        var startedBefore = db.Database.IsSqlite() ? DateTime.MaxValue : DateTime.UtcNow.AddHours(-2);
+        foreach (var run in db.BotRuns.Where(r => r.FinishedUtc == null && r.StartedUtc < startedBefore))
         {
             run.FinishedUtc = DateTime.UtcNow;
             run.Log += "Stopped: the app was restarted during this check.\n";

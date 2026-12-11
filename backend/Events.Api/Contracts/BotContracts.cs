@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Events.Api.Models;
 using Events.Api.Services.Bot;
 
@@ -22,6 +23,16 @@ public record SuggestionResponse(
     public static SuggestionResponse From(EventSuggestion s) =>
         new(s.Id, s.LocationId, s.Location, s.Title, s.Description, s.Category, s.Image, s.Start, s.End,
             s.SourceUrl, s.Confidence, s.Notes, s.Recurrence, SuggestionBuilder.EventLinkOf(s));
+}
+
+/// <summary>"Dismiss all": the suggestions the admin was looking at (only those, so ones a running check adds stay).</summary>
+public record DismissManyRequest([Required, MaxLength(SuggestionLimits.MaxDismissAtOnce)] List<Guid> Ids);
+
+public record DismissManyResponse(int Dismissed);
+
+public static class SuggestionLimits
+{
+    public const int MaxDismissAtOnce = 1000;
 }
 
 /// <summary>Result of reading a pasted post: the new suggestions, plus how many were skipped and why.</summary>

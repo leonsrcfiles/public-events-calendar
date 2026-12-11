@@ -54,7 +54,7 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         {
             return CategoryNotListed(unlisted);
         }
-        if (!ImageExists(e.Image))
+        if (!await ImageExistsAsync(e.Image, ct))
         {
             return ImageMissing();
         }
@@ -83,7 +83,7 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         {
             return CategoryNotListed(unlisted);
         }
-        if (e.Image != previousImage && !ImageExists(e.Image))
+        if (e.Image != previousImage && !await ImageExistsAsync(e.Image, ct))
         {
             return ImageMissing();
         }
@@ -135,7 +135,7 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         {
             return CategoryNotListed(unlisted);
         }
-        if (!ImageExists(e.Image))
+        if (!await ImageExistsAsync(e.Image, ct))
         {
             return ImageMissing();
         }
@@ -233,7 +233,8 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         return true;
     }
 
-    private bool ImageExists(string image) => image.Length == 0 || images.Exists(image);
+    private async Task<bool> ImageExistsAsync(string image, CancellationToken ct) =>
+        image.Length == 0 || await images.ExistsAsync(image, ct);
 
     private ActionResult ImageMissing()
     {
@@ -249,9 +250,9 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
             || await db.EventSuggestions.AnyAsync(x => x.Image == image && x.Status == SuggestionStatus.Pending, ct)) return;
         try
         {
-            images.Delete(image);
+            await images.DeleteAsync(image, ct);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or Azure.RequestFailedException)
         {
             logger.LogWarning(ex, "Couldn't delete image {Image}", image);
         }

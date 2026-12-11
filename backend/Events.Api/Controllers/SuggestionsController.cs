@@ -119,7 +119,7 @@ public class SuggestionsController(
             ModelState.AddModelError("Category", $"{unlisted} isn't in the category list. Add it under Categories first.");
             return ValidationProblem(ModelState);
         }
-        if (e.Image.Length > 0 && !images.Exists(e.Image))
+        if (e.Image.Length > 0 && !await images.ExistsAsync(e.Image, ct))
         {
             ModelState.AddModelError("Image", "That image wasn't found. Please upload it again.");
             return ValidationProblem(ModelState);
@@ -152,6 +152,33 @@ public class SuggestionsController(
         await ImageCleanup.DeleteIfUnusedAsync(db, images, suggestion.Image, logger, ct);
 
         return NoContent();
+    }
+
+    // "Dismiss all": dismisses the given suggestions that are still pending, in one save. Kept as dismissed like single
+    // dismisses, so the bot won't suggest them again (unless a check includes dismissed ones).
+    [HttpPost("dismiss")]
+    public async Task<ActionResult<DismissManyResponse>> DismissMany(DismissManyRequest request, CancellationToken ct)
+    {
+        var ids = request.Ids.Distinct().ToList();
+        if (ids.Count == 0) return Ok(new DismissManyResponse(0));
+
+        var pending = await db.EventSuggestions
+            .Where(s => ids.Contains(s.Id) && s.Status == SuggestionStatus.Pending)
+            .ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        foreach (var s in pending)
+        {
+            s.Status = SuggestionStatus.Dismissed;
+            s.ReviewedUtc = now;
+        }
+        await db.SaveChangesAsync(ct);
+
+        foreach (var image in pending.Select(s => s.Image).Where(i => i.Length > 0).Distinct())
+        {
+            await ImageCleanup.DeleteIfUnusedAsync(db, images, image, logger, ct);
+        }
+        logger.LogInformation("{Count} suggestions dismissed at once by {User}", pending.Count, CurrentUser());
+        return Ok(new DismissManyResponse(pending.Count));
     }
 
     private ActionResult Invalid(string message)

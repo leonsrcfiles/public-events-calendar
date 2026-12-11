@@ -92,7 +92,7 @@ the most. A daily check of unchanged pages costs nothing. For lower cost, set `E
 |---|---|---|
 | `DailyEnabled` | `true` | Check every events page once a day. |
 | `DailyRunHour` | `7` | Hour of the daily check, Seattle time. |
-| `MaxDaysAhead` | `180` | Events further ahead are skipped. |
+| `MaxDaysAhead` | `90` | Events further ahead are skipped (about 3 months). Waiting suggestions further ahead expire and are found again once in range. |
 | `MaxImagesPerPage` | `4` | Images from an events page sent to Claude. |
 | `Claude:Model` | `claude-sonnet-5-5` | |
 

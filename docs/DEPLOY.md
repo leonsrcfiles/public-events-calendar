@@ -1,0 +1,124 @@
+# Deploying to Azure
+
+Everything Azure runs is described in `infrastructure/` (Bicep) and deployed by `.github/workflows/deploy.yml`
+on every push to `main`. Target cost: **$0/month** (plus the domain), with a $5 budget alert as a safety net.
+
+```
+Visitors ─► Static Web App (Free)            the React site, on leonsqueercalendar.com
+         └► Blob Storage, container "public"   data/*.json (calendar snapshot) + images/*
+Admins   ─► Container App "API" (scales to 0) ─► Azure SQL "events" (free offer, pauses when idle)
+Daily    ─► Container Apps Job "bot" (same image, --run-bot), 15:00 UTC
+```
+
+**Why the snapshot:** the free database allowance is about 28 vCore-hours a month. If every visitor woke the API
+and database, it would run out within days. So the API writes what the public calendar shows to Blob Storage
+after every admin change, and visitors' browsers read that. The API and database only wake for admins, the
+contact form and the daily bot. Signed-in admins read from the API directly, so they always see current data.
+
+**Expect:** the first admin action after a quiet spell can take up to a minute while the database resumes.
+Visitors never wait.
+
+| Resource (prod) | What |
+|---|---|
+| `rg-lqc-prod` | resource group, made by `bootstrap.bicep` |
+| `id-lqc-prod-deploy` | identity GitHub Actions signs in as (OIDC, no stored Azure secret) |
+| `swa-lqc-prod` | Static Web App (Free) |
+| `stlqcprod<random>` | storage account, public container `public` (read-only to the world; writes need Entra ID) |
+| `sql-lqc-prod-<random>` / `events` | Azure SQL server (Entra ID sign-in only) and free database |
+| `id-lqc-prod-api` | identity the API and bot use for SQL and Storage |
+| `cae-lqc-prod`, `ca-lqc-prod-api`, `caj-lqc-prod-bot` | Container Apps environment, API, daily bot job |
+| `log-lqc-prod` | logs (capped at 0.1 GB/day, inside the free 5 GB/month) |
+| `budget-lqc-prod` | emails seattlequeercalendar@gmail.com at 80% of $5, and if $5 is forecast |
+
+## First deployment (once)
+
+You need: the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), the .NET 10 SDK, and
+optionally the [GitHub CLI](https://cli.github.com/). Run everything from the repository root in PowerShell.
+
+1. **Add the deploy workflow.** Save the `deploy.yml` file from this chat as `.github/workflows/deploy.yml`
+   (it couldn't be written into your folder remotely).
+
+   **Get your code onto `main`.** Finish the rebase that was in progress, commit, and don't push yet.
+   Also stop tracking build output: `git rm -r --cached backend/Events.Api/bin backend/Events.Api/obj obj`,
+   then add `bin/` and `obj/` to `.gitignore`.
+
+2. **Fill in who you are** in `infrastructure/environments/prod.bicepparam` (`adminLogin`, `adminObjectId`):
+   ```powershell
+   az login
+   az ad signed-in-user show --query "{login: userPrincipalName, id: id}"
+   ```
+   Use the same account that owns the admin sign-in app registration.
+
+3. **Create the resource group and the deploy identity:**
+   ```powershell
+   ./infrastructure/scripts/bootstrap.ps1 -Environment prod
+   ```
+   It prints `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. If you have the GitHub CLI it can
+   create the `prod` GitHub environment and set them for you. Otherwise: GitHub repo › Settings › Environments ›
+   New environment `prod` › add them as **variables**.
+
+4. **Add secrets** to the `prod` environment (Settings › Environments › prod › Environment secrets):
+   - `EMAIL_PASSWORD`: the Gmail app password for the contact form.
+   - `CLAUDE_API_KEY`: optional, for the bot's "Paste a post" and pages it can't read for free.
+
+5. **Push to `main`.** The workflow builds the API image, deploys the infrastructure and uploads the site.
+   GitHub publishes the image as a *private* package, which Azure can't pull, so the first deploy fails at the
+   API. Fix it in one of two ways, then **Re-run failed jobs**:
+   - Make the package public (simplest, no expiry): your GitHub profile › Packages ›
+     `public-events-calendar-api` › Package settings › Change visibility › Public. The image holds the compiled
+     API but no secrets; settings and keys are given to it by Azure at run time.
+   - Or keep it private: create a classic personal access token with only `read:packages`, and add secrets
+     `REGISTRY_USERNAME` (your GitHub username) and `REGISTRY_PASSWORD` (the token). Renew it before it expires.
+
+6. **Connect the database and copy your local calendar into Azure.** Run the app locally once first, so
+   `events.db` is up to date, then stop it:
+   ```powershell
+   ./infrastructure/scripts/first-setup.ps1 -Environment prod
+   ```
+   This adds the live site to the sign-in app's redirect addresses, gives the API's identity access to the
+   database, and copies `backend/Events.Api/events.db` and `uploads/` to Azure. That replaces everything in the
+   Azure database, so later runs need `-SkipImport`.
+
+7. **Put the site on leonsqueercalendar.com:**
+   ```powershell
+   ./infrastructure/scripts/bind-domain.ps1 -Environment prod -Domain leonsqueercalendar.com
+   ```
+   It shows the three Cloudflare DNS records to add (TXT + CNAME for the bare domain, set to **DNS only**,
+   and a proxied `www` record that a Cloudflare redirect rule sends to the bare domain). Then it waits for Azure's
+   free certificate.
+
+8. **Check:** open https://leonsqueercalendar.com, sign in, add a test event, then open the site in a private
+   window. The event should appear there within a few seconds, read from the snapshot.
+
+9. **Google:** in [Search Console](https://search.google.com/search-console), add a *Domain* property for
+   `leonsqueercalendar.com`, verify it with the TXT record it gives you (add it at Cloudflare), and submit
+   `https://leonsqueercalendar.com/sitemap.xml`. Do the same in Bing Webmaster Tools (it can import from Search
+   Console).
+
+## Day to day
+
+- **Deploy:** push to `main`. Infrastructure changes go in `infrastructure/main.bicep` and deploy the same way.
+  Don't deploy `main.bicep` by hand without `API_IMAGE` set, or the API is swapped for a placeholder image.
+- **Run the bot now:** use "Check now" in the admin page, or
+  `az containerapp job start -n caj-lqc-prod-bot -g rg-lqc-prod`.
+- **Logs:** Azure portal › `ca-lqc-prod-api` (or the job) › Monitoring › Log stream / Logs.
+- **Free allowance left:** portal › SQL database `events` › Overview › "Free amount remaining". If it runs out,
+  the database pauses until the 1st: the public site keeps working from the snapshot, but admin pages don't.
+- **Backups:** Azure SQL keeps 7 days of point-in-time restore. Deleted images can be undeleted for 7 days.
+  Deleting the resource group deletes the data too.
+- **Schema changes:** the app creates its tables when the database is empty (`EnsureCreated`), but it won't add
+  new columns to an existing Azure SQL database. Before changing a model, switch to EF Core migrations.
+
+## Adding a staging environment later
+
+1. Copy `infrastructure/environments/prod.bicepparam` and `prod.bootstrap.bicepparam` to `staging.*` and set
+   `environmentName = 'staging'` and its domain, e.g. `staging.leonsqueercalendar.com`. A Static Web App can bind a
+   subdomain with a CNAME record; `bind-domain.ps1` handles the bare domain, so add a subdomain in the portal or
+   with `az staticwebapp hostname set --hostname staging.leonsqueercalendar.com`.
+2. To keep staging off Google, give staging builds a `robots.txt` with `Disallow: /`.
+3. Add `staging` to the `environment` options in `.github/workflows/deploy.yml`.
+4. Run `bootstrap.ps1 -Environment staging`, add the `staging` GitHub environment's variables and secrets, deploy
+   it from the Actions tab (Run workflow › staging), then `first-setup.ps1 -Environment staging -SkipImport`.
+
+Each environment gets its own resource group, database, storage and site. The SQL free offer allows 10 free
+databases per subscription, all in the same region.

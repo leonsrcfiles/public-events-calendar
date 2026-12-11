@@ -15,6 +15,7 @@ public static class RecurrenceSetup
         AddColumn(db, "Events", "Link");
         AddColumn(db, "Events", "Categories");
         AddColumn(db, "EventSuggestions", "Recurrence");
+        AddColumn(db, "EventSuggestions", "ImageUrl");
     }
 
     private static void AddColumn(EventsDbContext db, string table, string column)

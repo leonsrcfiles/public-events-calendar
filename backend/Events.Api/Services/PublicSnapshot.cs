@@ -1,0 +1,93 @@
+using System.Text.Json;
+using Azure.Storage.Blobs.Models;
+using Events.Api.Contracts;
+using Events.Api.Data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Events.Api.Services;
+
+// Writes what the public calendar shows (the same JSON as GET /api/events, /api/categories and /api/locations) to the
+// public blob container as data/events.json, data/categories.json and data/locations.json.
+// Visitors' browsers read these files instead of calling the API, so the API and the database (which pause when
+// idle to stay inside Azure's free allowances) only wake up for admins, the contact form and the daily bot.
+// Written after every successful admin change, when the API starts, and after the daily bot check.
+public class PublicSnapshot(
+    IServiceScopeFactory scopes,
+    PublicStorage storage,
+    IOptions<JsonOptions> json,
+    ILogger<PublicSnapshot> logger)
+{
+    public const string DataFolder = "data/";
+
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private int requested;
+
+    public bool Enabled => storage.Container is not null;
+
+    /// <summary>Writes the snapshot. Requests that arrive while one is being written are folded into one more write.</summary>
+    public async Task PublishAsync(CancellationToken ct = default)
+    {
+        if (storage.Container is null) return;
+
+        Interlocked.Increment(ref requested);
+        await gate.WaitAsync(ct);
+        try
+        {
+            // Another caller already wrote a snapshot that includes this request's changes.
+            if (Interlocked.Exchange(ref requested, 0) == 0) return;
+            await WriteAsync(ct);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>PublishAsync that logs failures instead of throwing (for background use).</summary>
+    public async Task TryPublishAsync()
+    {
+        try
+        {
+            await PublishAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Couldn't write the public calendar snapshot");
+        }
+    }
+
+    private async Task WriteAsync(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
+
+        var events = await db.Events.AsNoTracking().OrderBy(e => e.Start).ToListAsync(ct);
+        var categories = await db.Categories.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToListAsync(ct);
+        var locations = await db.Locations.AsNoTracking().ToListAsync(ct);
+
+        var options = json.Value.JsonSerializerOptions;
+        await UploadAsync("events.json", JsonSerializer.SerializeToUtf8Bytes(events.Select(EventResponse.From).ToList(), options), ct);
+        await UploadAsync("categories.json", JsonSerializer.SerializeToUtf8Bytes(categories.Select(CategoryResponse.From).ToList(), options), ct);
+        await UploadAsync("locations.json", JsonSerializer.SerializeToUtf8Bytes(
+            locations.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).Select(LocationResponse.From).ToList(), options), ct);
+
+        logger.LogInformation("Public calendar snapshot written: {Events} events, {Categories} categories, {Locations} locations",
+            events.Count, categories.Count, locations.Count);
+    }
+
+    private async Task UploadAsync(string file, byte[] content, CancellationToken ct)
+    {
+        using var stream = new MemoryStream(content, writable: false);
+        await storage.Container!.GetBlobClient(DataFolder + file).UploadAsync(stream, new BlobUploadOptions
+        {
+            HttpHeaders = new BlobHttpHeaders
+            {
+                ContentType = "application/json; charset=utf-8",
+                // Browsers check for a newer copy on every visit (a cheap 304 when nothing changed).
+                CacheControl = "no-cache",
+            },
+        }, ct);
+    }
+}

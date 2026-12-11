@@ -13,7 +13,7 @@ public class EventBotOptions
     public int DailyRunHour { get; set; } = 7;
 
     /// <summary>Events further ahead than this are skipped.</summary>
-    public int MaxDaysAhead { get; set; } = 180;
+    public int MaxDaysAhead { get; set; } = 90;
 
     /// <summary>Images per events page sent to Claude (pasted posts send every pasted image, up to 4).</summary>
     public int MaxImagesPerPage { get; set; } = 4;

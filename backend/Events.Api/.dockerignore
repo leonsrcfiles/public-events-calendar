@@ -1,0 +1,8 @@
+bin/
+obj/
+uploads/
+events.db
+events.db-*
+*.user
+.vs/
+Dockerfile

@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using Azure;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 
 namespace Events.Api.Services;
 
@@ -6,15 +9,18 @@ public class ImageOptions
 {
     public const string Section = "Images";
 
-    /// <summary>Folder for uploaded event images. Relative paths are under the app's content root.</summary>
+    /// <summary>Folder for uploaded event images when no blob container is set. Relative paths are under the app's content root.</summary>
     public string Path { get; set; } = "uploads";
 }
 
-// Stores event images (JPEG, PNG, GIF, WebP) on disk under random names.
-// (When moving to Azure, App Service's persistent /home disk works; Blob Storage is the long-term option.)
+// Stores event images (JPEG, PNG, GIF, WebP) under random names: in the public blob container in Azure
+// (images/<name>, served to browsers straight from Blob Storage), or in a folder on disk locally.
 public partial class EventImages
 {
     public const long MaxBytes = 10 * 1024 * 1024;
+
+    /// <summary>Folder for images inside the public blob container.</summary>
+    public const string BlobFolder = "images/";
 
     private static readonly Dictionary<string, string> ContentTypes = new()
     {
@@ -25,12 +31,14 @@ public partial class EventImages
     };
 
     private readonly string folder;
+    private readonly BlobContainerClient? container;
 
-    public EventImages(IConfiguration configuration, IWebHostEnvironment env)
+    public EventImages(IConfiguration configuration, IWebHostEnvironment env, PublicStorage storage)
     {
+        container = storage.Container;
         var options = configuration.GetSection(ImageOptions.Section).Get<ImageOptions>() ?? new ImageOptions();
         folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(env.ContentRootPath, options.Path));
-        Directory.CreateDirectory(folder);
+        if (container is null) Directory.CreateDirectory(folder);
     }
 
     [GeneratedRegex("^[0-9a-f]{32}\\.(jpg|png|gif|webp)$")]
@@ -39,9 +47,23 @@ public partial class EventImages
     /// <summary>True for names this class could have made (no paths, no other extensions).</summary>
     public static bool IsValidName(string? name) => name is not null && NamePattern().IsMatch(name);
 
-    public bool Exists(string name) => IsValidName(name) && File.Exists(PathFor(name));
+    /// <summary>True when images live in Blob Storage (browsers load them from PublicUrl).</summary>
+    public bool InBlobStorage => container is not null;
 
-    public string? FullPath(string name) => Exists(name) ? PathFor(name) : null;
+    public async Task<bool> ExistsAsync(string name, CancellationToken ct = default)
+    {
+        if (!IsValidName(name)) return false;
+        if (container is null) return File.Exists(PathFor(name));
+        return (await container.GetBlobClient(BlobFolder + name).ExistsAsync(ct)).Value;
+    }
+
+    /// <summary>The image's file on disk (local storage only), or null.</summary>
+    public string? FullPath(string name) =>
+        container is null && IsValidName(name) && File.Exists(PathFor(name)) ? PathFor(name) : null;
+
+    /// <summary>The image's public Blob Storage address (blob storage only), or null.</summary>
+    public Uri? PublicUrl(string name) =>
+        container is not null && IsValidName(name) ? container.GetBlobClient(BlobFolder + name).Uri : null;
 
     public static string ContentType(string name) => ContentTypes[System.IO.Path.GetExtension(name).TrimStart('.')];
 
@@ -61,8 +83,8 @@ public partial class EventImages
         if (extension is null) return null;
 
         var name = $"{Guid.NewGuid():N}.{extension}";
-        await using var output = new FileStream(PathFor(name), FileMode.CreateNew, FileAccess.Write);
-        await file.CopyToAsync(output, ct);
+        await using var input = file.OpenReadStream();
+        await WriteAsync(name, input, ct);
         return name;
     }
 
@@ -74,17 +96,54 @@ public partial class EventImages
         if (extension is null) return null;
 
         var name = $"{Guid.NewGuid():N}.{extension}";
-        await File.WriteAllBytesAsync(PathFor(name), bytes, ct);
+        using var input = new MemoryStream(bytes, writable: false);
+        await WriteAsync(name, input, ct);
         return name;
+    }
+
+    /// <summary>Copies an existing image under its own name (moving images from disk to Blob Storage). Returns false if it was already there.</summary>
+    public async Task<bool> ImportAsync(string name, Stream content, CancellationToken ct)
+    {
+        if (!IsValidName(name)) throw new ArgumentException($"Not an image name: {name}", nameof(name));
+        if (await ExistsAsync(name, ct)) return false;
+        await WriteAsync(name, content, ct);
+        return true;
     }
 
     /// <summary>The image's content type from its first bytes (image/jpeg, image/png, image/gif, image/webp), or null.</summary>
     public static string? MediaTypeOf(byte[] bytes) =>
         bytes.Length >= 12 && Sniff(bytes) is { } extension ? ContentTypes[extension] : null;
 
-    public void Delete(string name)
+    public async Task DeleteAsync(string name, CancellationToken ct = default)
     {
-        if (IsValidName(name)) File.Delete(PathFor(name));
+        if (!IsValidName(name)) return;
+        if (container is null)
+        {
+            File.Delete(PathFor(name));
+            return;
+        }
+        await container.GetBlobClient(BlobFolder + name).DeleteIfExistsAsync(cancellationToken: ct);
+    }
+
+    private async Task WriteAsync(string name, Stream content, CancellationToken ct)
+    {
+        if (container is null)
+        {
+            await using var output = new FileStream(PathFor(name), FileMode.CreateNew, FileAccess.Write);
+            await content.CopyToAsync(output, ct);
+            return;
+        }
+
+        // Names are random and never reused, so browsers may cache them for good.
+        await container.GetBlobClient(BlobFolder + name).UploadAsync(content, new BlobUploadOptions
+        {
+            HttpHeaders = new BlobHttpHeaders
+            {
+                ContentType = ContentType(name),
+                CacheControl = "public, max-age=31536000, immutable",
+            },
+            Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All },
+        }, ct);
     }
 
     private string PathFor(string name) => System.IO.Path.Combine(folder, name);

@@ -8,6 +8,7 @@ import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import '@fullcalendar/react/themes/classic/palette.css';
 import { eventsApi, imageSrc, type CalendarEvent, type EventInputData } from './api/events';
+import { shapeOf, type ImageShape } from './imageShape';
 import { useAdmin } from './auth/adminContext';
 import { botApi, suggestionsApi, type Suggestion } from './api/bot';
 import { categoriesApi, type Category } from './api/categories';
@@ -24,16 +25,6 @@ import './App.css';
 
 const ALL = 'All events';
 const ALL_LOCATIONS = '';
-
-type ImageShape = 'tall' | 'square' | 'wide';
-
-// Sort an image by its proportions so the popup can size its image column to fit.
-function shapeOf(img: HTMLImageElement): ImageShape {
-  const ratio = img.naturalWidth / img.naturalHeight;
-  if (ratio < 0.85) return 'tall';
-  if (ratio > 1.2) return 'wide';
-  return 'square';
-}
 
 // One date of an event as shown on the calendar: a one-off event, or one date of a repeating one
 // (start/end moved to that date). `series` is the stored event; `key` is unique per date.
