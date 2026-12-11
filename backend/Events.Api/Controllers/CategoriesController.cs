@@ -66,11 +66,11 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
             return Conflict(new ProblemDetails { Title = $"There's already a category called {name}. Merge them instead." });
         }
 
-        var events = await db.Events.Where(x => x.Category == category.Name).ToListAsync(ct);
-        foreach (var e in events)
+        foreach (var e in await EventsWithAsync(category.Name, ct))
         {
-            e.Category = name;
-            if (e.Color == category.Color) e.Color = color;
+            // Only events painted by this category take its new color.
+            if (e.Category == category.Name && e.Color == category.Color) e.Color = color;
+            EventCategories.Rename(e, category.Name, name);
             e.UpdatedUtc = DateTime.UtcNow;
         }
 
@@ -117,11 +117,11 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         if (from == target.Name) return BadRequestMessage("Pick a different category to merge into.");
 
         var source = await db.Categories.FirstOrDefaultAsync(c => c.Name == from, ct);
-        var events = await db.Events.Where(x => x.Category == from).ToListAsync(ct);
+        var events = await EventsWithAsync(from, ct);
         foreach (var e in events)
         {
-            e.Category = target.Name;
-            if (source is null || e.Color == source.Color) e.Color = target.Color;
+            if (e.Category == from && (source is null || e.Color == source.Color)) e.Color = target.Color;
+            EventCategories.Rename(e, from, target.Name);
             e.UpdatedUtc = DateTime.UtcNow;
         }
         if (source is not null)
@@ -139,7 +139,8 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         return Ok(CategoryResponse.From(target));
     }
 
-    // Events in the deleted category are kept, with no category.
+    // Events in the deleted category are kept without it (an event whose color category it was is painted by
+    // its next category, if it has one).
     [HttpDelete("{id:int}")]
     [Authorize(Policy = AuthPolicies.Admin)]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
@@ -147,10 +148,10 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (category is null) return NotFound();
 
-        var events = await db.Events.Where(x => x.Category == category.Name).ToListAsync(ct);
+        var events = await EventsWithAsync(category.Name, ct);
         foreach (var e in events)
         {
-            e.Category = string.Empty;
+            EventCategories.Remove(e, category.Name);
             e.UpdatedUtc = DateTime.UtcNow;
         }
         db.Categories.Remove(category);
@@ -160,6 +161,12 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
 
         return NoContent();
     }
+
+    // Events that have this category (as their color category or one of their others).
+    private async Task<List<CalendarEvent>> EventsWithAsync(string name, CancellationToken ct) =>
+        (await db.Events.Where(x => x.Category == name || x.Categories.Contains(name)).ToListAsync(ct))
+            .Where(x => EventCategories.Has(x, name))
+            .ToList();
 
     private ActionResult BadRequestMessage(string message)
     {

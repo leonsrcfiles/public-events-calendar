@@ -8,7 +8,7 @@ import {
 } from '../api/events';
 import type { Category } from '../api/categories';
 import { isWebUrl, sameLocation, type Location } from '../api/locations';
-import { categoryBackground, normalizeCategory } from '../categories';
+import { categoriesOf, categoryBackground, readableTextColor } from '../categories';
 import {
   describeRule,
   forStart,
@@ -98,7 +98,9 @@ export function EventForm({
     toInputValue(base?.start) || (initialDate ? `${initialDate}T18:00` : ''),
   );
   const [end, setEnd] = useState(toInputValue(base?.end));
-  const [category, setCategory] = useState(normalizeCategory(base?.category ?? ''));
+  // All the event's categories, and which of them paints it on the calendar (the color category).
+  const [picked, setPicked] = useState<string[]>(() => (base ? categoriesOf(base) : []));
+  const [category, setCategory] = useState(() => (base ? (categoriesOf(base)[0] ?? '') : ''));
   const [color, setColor] = useState(base?.color ?? '#ffffff');
   // Use the listed spelling when an older event's location matches a listed one.
   const [location, setLocation] = useState(() => {
@@ -118,6 +120,8 @@ export function EventForm({
   const [count, setCount] = useState(String(rule?.count ?? 10));
   const [skipped, setSkipped] = useState<string[]>(base?.excludedDates ?? []);
   const startDate = start.slice(0, 10);
+  // The repeat options work before a start is picked: they use today until then (local date, YYYY-MM-DD).
+  const ruleDate = startDate || new Date().toLocaleDateString('en-CA');
   const monthlyMode: MonthlyMode = rule?.monthDay != null ? 'day' : 'weeks';
   // The weeks and days picked for a monthly "certain weeks" repeat.
   const monthWeeks = [...new Set(rule?.monthlyDays.map((m) => m.week) ?? [])];
@@ -128,7 +132,8 @@ export function EventForm({
 
   // Moving the start keeps a repeat that follows it (the start's weekday, or its day/weekday of the month).
   function handleStartChange(value: string) {
-    const oldDate = start.slice(0, 10);
+    // Before a start was picked, the repeat was based on today.
+    const oldDate = ruleDate;
     const newDate = value.slice(0, 10);
     setStart(value);
     if (!rule || !oldDate || !newDate || oldDate === newDate) return;
@@ -148,7 +153,7 @@ export function EventForm({
       setRule(null);
       return;
     }
-    const date = startDate || new Date().toISOString().slice(0, 10);
+    const date = ruleDate;
     // Monthly starts on "certain weeks" (e.g. the 3rd Tuesday), the usual kind of monthly night.
     setRule(value === 'MONTHLY' ? monthlyFor(newRule(value, date), 'weeks', date) : newRule(value, date));
   }
@@ -156,14 +161,14 @@ export function EventForm({
   function toggleMonthWeek(week: number) {
     if (!rule) return;
     const weeks = monthWeeks.includes(week) ? monthWeeks.filter((w) => w !== week) : [...monthWeeks, week];
-    const days = monthDays.length > 0 ? monthDays : [weekdayOf(startDate)];
+    const days = monthDays.length > 0 ? monthDays : [weekdayOf(ruleDate)];
     setRule({ ...rule, monthlyDays: combine(weeks, days) });
   }
 
   function toggleMonthDay(day: number) {
     if (!rule) return;
     const days = monthDays.includes(day) ? monthDays.filter((d) => d !== day) : [...monthDays, day];
-    const weeks = monthWeeks.length > 0 ? monthWeeks : [weekOf(startDate)];
+    const weeks = monthWeeks.length > 0 ? monthWeeks : [weekOf(ruleDate)];
     setRule({ ...rule, monthlyDays: combine(weeks, days) });
   }
 
@@ -192,11 +197,28 @@ export function EventForm({
     return { text: describeRule(r, startDate), dates };
   })();
 
+  // Picks the color category; the event's own color follows a listed category's color.
   function handleCategoryChange(value: string) {
     setCategory(value);
     const match = categories.find((c) => c.name === value);
     if (match) setColor(match.color);
   }
+
+  // Turns a category on or off. The first one picked becomes the color category; taking the color
+  // category off hands the color to the next picked one.
+  function togglePicked(name: string) {
+    if (picked.includes(name)) {
+      const rest = picked.filter((n) => n !== name);
+      setPicked(rest);
+      if (category === name) handleCategoryChange(rest[0] ?? '');
+    } else {
+      setPicked([...picked, name]);
+      if (!category) handleCategoryChange(name);
+    }
+  }
+
+  // Chips: every listed category, plus any unlisted one this event already has.
+  const chipNames = [...categories.map((c) => c.name), ...picked.filter((n) => !categories.some((c) => c.name === n))];
 
   async function handleImageChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -282,6 +304,8 @@ export function EventForm({
         start: toApiValue(start)!,
         end: toApiValue(end),
         category,
+        // Color category first, then the others in the order they were picked.
+        categories: [category, ...picked.filter((n) => n !== category)].filter(Boolean),
         image,
         link: link.trim(),
         color,
@@ -368,15 +392,15 @@ export function EventForm({
             </div>
           )}
 
-          {rule?.freq === 'MONTHLY' && startDate && (
+          {rule?.freq === 'MONTHLY' && (
             <>
               <select
                 value={monthlyMode}
-                onChange={(e) => setRule(monthlyFor(rule, e.target.value as MonthlyMode, startDate))}
+                onChange={(e) => setRule(monthlyFor(rule, e.target.value as MonthlyMode, ruleDate))}
                 aria-label="Which day of the month"
               >
                 <option value="weeks">On certain weeks, like the 1st and 3rd Monday</option>
-                <option value="day">On day {Number(startDate.slice(8, 10))} of the month</option>
+                <option value="day">On day {Number(ruleDate.slice(8, 10))} of the month</option>
               </select>
               {monthlyMode === 'weeks' && (
                 <>
@@ -468,38 +492,73 @@ export function EventForm({
         </fieldset>
       )}
 
-      <div className="form-row">
-        <label>
-          Category
-          <select value={category} onChange={(e) => handleCategoryChange(e.target.value)}>
-            <option value="">No category</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.name}>
-                {c.name}
-              </option>
-            ))}
-            {/* An older event can have a category that's no longer listed: keep it selectable. */}
-            {category && !categories.some((c) => c.name === category) && (
-              <option value={category}>{category} (not in list)</option>
-            )}
-          </select>
-        </label>
-        {listedCategory ? (
-          <div className="color-field">
-            <span className="field-label">Color</span>
-            <span
-              className="category-fill-preview"
-              style={{ background: categoryBackground(listedCategory) }}
-              title={`Uses the ${listedCategory.name} color. Change it under Categories.`}
-            />
-          </div>
-        ) : (
-          <label className="color-field">
-            Color
-            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-          </label>
-        )}
-      </div>
+      <fieldset className="category-picker">
+        <legend>Categories</legend>
+        <div className="category-chips">
+          {chipNames.map((name) => {
+            const listed = categories.find((c) => c.name === name);
+            const on = picked.includes(name);
+            return (
+              <button
+                key={name}
+                type="button"
+                className={`category-chip ${on ? 'on' : ''}`}
+                aria-pressed={on}
+                onClick={() => togglePicked(name)}
+                style={
+                  listed
+                    ? on
+                      ? {
+                          backgroundColor: listed.color,
+                          backgroundImage: listed.gradientColor ? categoryBackground(listed) : 'none',
+                          color: readableTextColor(listed),
+                        }
+                      : { borderColor: listed.color }
+                    : undefined
+                }
+              >
+                {name}
+                {!listed && ' (not in list)'}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="form-row">
+          {picked.length > 1 && (
+            <label>
+              Color from
+              <select value={category} onChange={(e) => handleCategoryChange(e.target.value)}>
+                {picked.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {listedCategory ? (
+            <div className="color-field">
+              <span className="field-label">Color</span>
+              <span
+                className="category-fill-preview"
+                style={{ background: categoryBackground(listedCategory) }}
+                title={`Uses the ${listedCategory.name} color. Change it under Categories.`}
+              />
+            </div>
+          ) : (
+            <label className="color-field">
+              Color
+              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+            </label>
+          )}
+        </div>
+        <span className="field-hint">
+          {picked.length > 1
+            ? 'The event shows under every category picked, in the color of the one chosen above.'
+            : 'Pick one or more. The first one picked colors the event.'}
+        </span>
+      </fieldset>
 
       <label>
         Location

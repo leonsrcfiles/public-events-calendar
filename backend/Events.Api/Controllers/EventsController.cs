@@ -50,9 +50,9 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         var now = DateTime.UtcNow;
         var e = new CalendarEvent { Id = Guid.NewGuid(), Title = string.Empty, CreatedUtc = now, UpdatedUtc = now };
         request.ApplyTo(e);
-        if (!await IsAllowedCategory(e.Category, null, ct))
+        if (await UnlistedCategory(e, Array.Empty<string>(), ct) is { } unlisted)
         {
-            return CategoryNotListed(e.Category);
+            return CategoryNotListed(unlisted);
         }
         if (!ImageExists(e.Image))
         {
@@ -76,12 +76,12 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
             return NotFound();
         }
 
-        var previousCategory = e.Category;
+        var previousCategories = EventCategories.Of(e);
         var previousImage = e.Image;
         request.ApplyTo(e);
-        if (!await IsAllowedCategory(e.Category, previousCategory, ct))
+        if (await UnlistedCategory(e, previousCategories, ct) is { } unlisted)
         {
-            return CategoryNotListed(e.Category);
+            return CategoryNotListed(unlisted);
         }
         if (e.Image != previousImage && !ImageExists(e.Image))
         {
@@ -131,9 +131,9 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         request.Recurrence = null;
         request.ExcludedDates = null;
         request.ApplyTo(e);
-        if (!await IsAllowedCategory(e.Category, series.Category, ct))
+        if (await UnlistedCategory(e, EventCategories.Of(series), ct) is { } unlisted)
         {
-            return CategoryNotListed(e.Category);
+            return CategoryNotListed(unlisted);
         }
         if (!ImageExists(e.Image))
         {
@@ -178,8 +178,14 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
 
     // An event's category must be one of the managed categories (or empty). An event that already
     // had a category that isn't listed can keep it, so editing other fields still works.
-    private async Task<bool> IsAllowedCategory(string category, string? previous, CancellationToken ct) =>
-        category.Length == 0 || category == previous || await db.Categories.AnyAsync(c => c.Name == category, ct);
+    // Returns the first of the event's categories that isn't allowed, or null when they're all fine.
+    private async Task<string?> UnlistedCategory(CalendarEvent e, IReadOnlyCollection<string> previous, CancellationToken ct)
+    {
+        var names = EventCategories.Of(e);
+        if (names.Count == 0) return null;
+        var listed = await db.Categories.Select(c => c.Name).ToListAsync(ct);
+        return names.FirstOrDefault(n => !listed.Contains(n) && !previous.Contains(n));
+    }
 
     private ActionResult CategoryNotListed(string category)
     {

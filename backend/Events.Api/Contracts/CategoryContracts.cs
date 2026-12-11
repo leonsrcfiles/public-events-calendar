@@ -38,6 +38,12 @@ public class CategoryRequest : IValidatableObject
         {
             yield return new ValidationResult("Name is required.", [nameof(Name)]);
         }
+
+        // Events store their categories comma-separated.
+        if (Name.Contains(','))
+        {
+            yield return new ValidationResult("Category names can't contain commas.", [nameof(Name)]);
+        }
     }
 }
 

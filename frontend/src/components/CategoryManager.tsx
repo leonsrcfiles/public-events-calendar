@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { categoriesApi, normalizeKeywords, type Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
-import { categoryBackground, normalizeCategory, readableTextColor } from '../categories';
+import { categoriesOf, categoryBackground, normalizeCategory, readableTextColor } from '../categories';
 
 type Props = {
   categories: Category[];
@@ -99,8 +99,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
   const counts = useMemo(() => {
     const map = new Map<string, number>();
     for (const e of events) {
-      const name = normalizeCategory(e.category);
-      if (name) map.set(name, (map.get(name) ?? 0) + 1);
+      for (const name of categoriesOf(e)) map.set(name, (map.get(name) ?? 0) + 1);
     }
     return map;
   }, [events]);
@@ -153,6 +152,10 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       setError('A category needs a name.');
       return;
     }
+    if (name.includes(',')) {
+      setError("Category names can't contain commas.");
+      return;
+    }
 
     const existing = categories.find((other) => other.id !== c.id && other.name === name);
     if (existing) {
@@ -169,7 +172,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
 
   async function remove(c: Category) {
     const used = counts.get(c.name) ?? 0;
-    const note = used ? ` Its ${plural(used)} will be kept, with no category.` : '';
+    const note = used ? ` Its ${plural(used)} will be kept, without this category.` : '';
     if (!window.confirm(`Delete ${c.name}?${note}`)) return;
     if (await run((t) => categoriesApi.remove(c.id, t))) clearDraft(c.id);
   }
@@ -186,6 +189,10 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
     e.preventDefault();
     const name = normalizeCategory(newName);
     if (!name) return;
+    if (name.includes(',')) {
+      setError("Category names can't contain commas.");
+      return;
+    }
     const input = { name, color: newColor, gradientColor: newGradient, keywords: normalizeKeywords(newKeywords) };
     if (await run((t) => categoriesApi.create(input, t))) {
       setNewName('');

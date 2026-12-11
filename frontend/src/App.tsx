@@ -12,7 +12,7 @@ import { useAdmin } from './auth/adminContext';
 import { botApi, suggestionsApi, type Suggestion } from './api/bot';
 import { categoriesApi, type Category } from './api/categories';
 import { isWebUrl, locationsApi, sameLocation, type Location } from './api/locations';
-import { categoryBackground, normalizeCategory, readableTextColor, type CategoryColors } from './categories';
+import { categoriesOf, categoryBackground, normalizeCategory, readableTextColor, type CategoryColors } from './categories';
 import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm } from './components/EventForm';
@@ -79,7 +79,8 @@ function App() {
   const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState(ALL);
+  // Categories picked in the filter column; none picked = all events.
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedLocation, setSelectedLocation] = useState(ALL_LOCATIONS);
   const [selectedEvent, setSelectedEvent] = useState<Shown | null>(null);
   // Current calendar view, so the list and week views can be sized to match the month grid.
@@ -188,8 +189,20 @@ function App() {
     [categories],
   );
 
-  // If the selected category was renamed or deleted, fall back to all events.
-  const activeCategory = categoryNames.includes(selectedCategory) ? selectedCategory : ALL;
+  // Picked categories that still exist (a renamed or deleted one drops out).
+  const activeCategories = useMemo(
+    () => selectedCategories.filter((name) => categoryNames.includes(name)),
+    [selectedCategories, categoryNames],
+  );
+
+  // "All events" clears the picks; a category button turns that category on or off.
+  function toggleCategory(name: string) {
+    if (name === ALL) setSelectedCategories([]);
+    else
+      setSelectedCategories((current) =>
+        current.includes(name) ? current.filter((n) => n !== name) : [...current, name],
+      );
+  }
 
   // Location filter choices: the listed locations (by name), plus any other location an event uses.
   const locationNames = useMemo(() => {
@@ -208,10 +221,11 @@ function App() {
     () =>
       events.filter(
         (event) =>
-          (activeCategory === ALL || normalizeCategory(event.category) === activeCategory) &&
+          // An event shows when it has any of the picked categories.
+          (activeCategories.length === 0 || categoriesOf(event).some((name) => activeCategories.includes(name))) &&
           (activeLocation === ALL_LOCATIONS || sameLocation(event.location ?? '', activeLocation)),
       ),
-    [events, activeCategory, activeLocation],
+    [events, activeCategories, activeLocation],
   );
 
   // After an admin edits categories, events may have been renamed/moved too, so reload both.
@@ -258,6 +272,7 @@ function App() {
       description: s.description,
       location: s.location,
       category: category?.name ?? '',
+      categories: category ? [category.name] : [],
       image: s.image,
       link: s.eventLink ?? '',
       start: s.start,
@@ -435,7 +450,7 @@ function App() {
                   <span className="event-count">{filteredEvents.length} events</span>
                   {[ALL, ...categoryNames].map((category) => {
                     const cat = categoryByName.get(category);
-                    const active = activeCategory === category;
+                    const active = category === ALL ? activeCategories.length === 0 : activeCategories.includes(category);
                     return (
                       <button
                         key={category}
@@ -452,7 +467,7 @@ function App() {
                               }
                             : undefined
                         }
-                        onClick={() => setSelectedCategory(category)}
+                        onClick={() => toggleCategory(category)}
                       >
                         {category}
                       </button>
@@ -643,16 +658,22 @@ function App() {
             )}
 
             <div className="modal-details">
-              {selectedEvent.category && (
-                <span
-                  className="modal-category"
-                  style={{
-                    background: categoryBackground(eventColors(selectedEvent)),
-                    color: readableTextColor(eventColors(selectedEvent)),
-                  }}
-                >
-                  {selectedEvent.category}
-                </span>
+              {categoriesOf(selectedEvent).length > 0 && (
+                <div className="modal-categories">
+                  {categoriesOf(selectedEvent).map((name, i) => {
+                    // The color category may be unlisted (then it uses the event's own color); others need a listed fill.
+                    const fill = i === 0 ? eventColors(selectedEvent) : categoryByName.get(name);
+                    return (
+                      <span
+                        key={name}
+                        className="modal-category"
+                        style={fill ? { background: categoryBackground(fill), color: readableTextColor(fill) } : undefined}
+                      >
+                        {name}
+                      </span>
+                    );
+                  })}
+                </div>
               )}
               <h2>{selectedEvent.title}</h2>
               <p>{selectedEvent.description}</p>

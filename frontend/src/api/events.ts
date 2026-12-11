@@ -5,7 +5,10 @@ export type CalendarEvent = {
   title: string;
   description: string;
   location: string;
+  /** The color category: it paints the event on the calendar ('' for none). */
   category: string;
+  /** All the event's categories, color category first. (Missing from an older backend: use categoriesOf().) */
+  categories?: string[];
   /** Uploaded image/GIF file name, or '' for none. Use imageSrc() to show it. */
   image: string;
   /** The event's own web page (tickets, Partiful…), or ''. Shown as "More info" in the event popup. */

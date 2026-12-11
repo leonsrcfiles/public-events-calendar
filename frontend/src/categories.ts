@@ -4,6 +4,15 @@
 /** Same rule as the API: trimmed, single spaces, uppercase. */
 export const normalizeCategory = (name: string) => name.trim().split(/\s+/).filter(Boolean).join(' ').toUpperCase();
 
+/**
+ * Every category of an event, color category first, normalized and without repeats.
+ * (Events saved before an event could have several only have `category`.)
+ */
+export function categoriesOf(event: { category: string; categories?: string[] }) {
+  const names = [event.category, ...(event.categories ?? [])].map(normalizeCategory).filter(Boolean);
+  return [...new Set(names)];
+}
+
 /** The colors that paint a category: one color, or a gradient from `color` to `gradientColor`. */
 export type CategoryColors = { color: string; gradientColor?: string | null };
 

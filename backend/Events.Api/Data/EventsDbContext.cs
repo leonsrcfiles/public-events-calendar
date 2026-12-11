@@ -21,6 +21,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         entity.Property(e => e.Description).HasMaxLength(EventLimits.DescriptionMax);
         entity.Property(e => e.Location).HasMaxLength(EventLimits.LocationMax);
         entity.Property(e => e.Category).HasMaxLength(EventLimits.CategoryMax);
+        entity.Property(e => e.Categories).HasMaxLength(EventLimits.CategoriesMax);
         entity.Property(e => e.Color).HasMaxLength(7);
         entity.Property(e => e.Image).HasMaxLength(64);
         entity.Property(e => e.Link).HasMaxLength(EventLimits.UrlMax);
@@ -82,6 +83,8 @@ public static class EventLimits
     public const int DescriptionMax = 4000;
     public const int LocationMax = 300;
     public const int CategoryMax = 50;
+    // All of an event's category names, comma-separated (EventCategories.MaxPerEvent × CategoryMax, plus commas).
+    public const int CategoriesMax = 700;
     public const int LocationNameMax = 100;
     public const int UrlMax = 500;
     // Skipped dates of a repeating event: up to Series.MaxSkippedDates dates of 11 characters.

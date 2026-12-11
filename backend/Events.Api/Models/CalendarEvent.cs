@@ -6,7 +6,12 @@ public class CalendarEvent
     public required string Title { get; set; }
     public string Description { get; set; } = string.Empty;
     public string Location { get; set; } = string.Empty;
+    // The color category: it paints the event on the calendar.
     public string Category { get; set; } = string.Empty;
+
+    // All the event's categories, comma-separated, color category first, e.g. "DRAG,DANCE" (see Data/EventCategories.cs).
+    // Empty on events saved before an event could have several: then Category is the only one.
+    public string Categories { get; set; } = string.Empty;
 
     // File name of an uploaded image or GIF (see Services/EventImages.cs), or empty.
     public string Image { get; set; } = string.Empty;

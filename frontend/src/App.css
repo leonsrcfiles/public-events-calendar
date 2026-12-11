@@ -598,6 +598,15 @@
   opacity: 0.8;
 }
 
+/* Week view has room to spare: show the whole event name (and location), wrapping onto more lines */
+.is-week .block-event-title,
+.is-week .block-event-location {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* ───────────── Coming up list ───────────── */
 
 .upcoming-list {
@@ -1990,4 +1999,67 @@ div.color-field {
 .suggestion-repeat {
   font-size: 12px;
   color: var(--smoke);
+}
+
+/* Event popup: one tag per category, color category first */
+.modal-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Event form: pick several categories as chips; the color category paints the event */
+.category-picker {
+  border: 1px solid var(--line);
+  margin: 0 0 16px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.category-picker legend {
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--smoke);
+}
+
+.category-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.category-chip {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  color: var(--smoke);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.category-chip:hover {
+  color: var(--white);
+}
+
+.category-chip.on {
+  border-color: transparent;
+}
+
+.category-picker .form-row label {
+  margin-bottom: 0;
+}
+
+.category-picker .form-row {
+  align-items: flex-end;
 }

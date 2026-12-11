@@ -13,6 +13,7 @@ public static class RecurrenceSetup
         AddColumn(db, "Events", "Recurrence");
         AddColumn(db, "Events", "ExcludedDates");
         AddColumn(db, "Events", "Link");
+        AddColumn(db, "Events", "Categories");
         AddColumn(db, "EventSuggestions", "Recurrence");
     }
 

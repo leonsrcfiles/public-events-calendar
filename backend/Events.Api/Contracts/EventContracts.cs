@@ -11,6 +11,7 @@ public record EventResponse(
     string Description,
     string Location,
     string Category,
+    IReadOnlyList<string> Categories,
     string Image,
     string Link,
     DateTime Start,
@@ -20,7 +21,7 @@ public record EventResponse(
     IReadOnlyList<string> ExcludedDates)
 {
     public static EventResponse From(CalendarEvent e) =>
-        new(e.Id, e.Title, e.Description, e.Location, e.Category, e.Image, e.Link, e.Start, e.End, e.Color,
+        new(e.Id, e.Title, e.Description, e.Location, e.Category, EventCategories.Of(e), e.Image, e.Link, e.Start, e.End, e.Color,
             e.Recurrence, Series.ParseDates(e.ExcludedDates).Select(Series.FormatDate).ToList());
 }
 
@@ -46,8 +47,12 @@ public class EventRequest : IValidatableObject
     [StringLength(EventLimits.LocationMax)]
     public string? Location { get; set; }
 
+    // The color category (paints the event). Empty: the first of Categories is used.
     [StringLength(EventLimits.CategoryMax)]
     public string? Category { get; set; }
+
+    // All the event's categories. Leave out (older clients, the bot) to use just Category.
+    public List<string>? Categories { get; set; }
 
     // Name returned by POST /api/images, or empty for no image.
     public string? Image { get; set; }
@@ -76,6 +81,18 @@ public class EventRequest : IValidatableObject
         if (string.IsNullOrWhiteSpace(Title))
         {
             yield return new ValidationResult("Title is required.", [nameof(Title)]);
+        }
+
+        if (Categories is not null)
+        {
+            if (Categories.Count > EventCategories.MaxPerEvent)
+            {
+                yield return new ValidationResult($"An event can have up to {EventCategories.MaxPerEvent} categories.", [nameof(Categories)]);
+            }
+            if (Categories.Any(c => (c ?? string.Empty).Length > EventLimits.CategoryMax || (c ?? string.Empty).Contains(',')))
+            {
+                yield return new ValidationResult("One of the categories isn't a valid category name.", [nameof(Categories)]);
+            }
         }
 
         if (Start is not null && End is not null && End < Start)
@@ -132,7 +149,7 @@ public class EventRequest : IValidatableObject
         e.Title = Title.Trim();
         e.Description = Description?.Trim() ?? string.Empty;
         e.Location = Location?.Trim() ?? string.Empty;
-        e.Category = EventLimits.NormalizeCategory(Category);
+        EventCategories.Set(e, Category, Categories ?? new List<string>());
         e.Image = Image ?? string.Empty;
         e.Link = Link?.Trim() ?? string.Empty;
         // Store as wall-clock time; drop any offset/kind the client sent.

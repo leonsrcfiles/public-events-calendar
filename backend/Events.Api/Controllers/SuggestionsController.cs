@@ -113,9 +113,10 @@ public class SuggestionsController(
         var now = DateTime.UtcNow;
         var e = new CalendarEvent { Id = Guid.NewGuid(), Title = string.Empty, CreatedUtc = now, UpdatedUtc = now };
         request.ApplyTo(e);
-        if (e.Category.Length > 0 && !await db.Categories.AnyAsync(c => c.Name == e.Category, ct))
+        var listed = await db.Categories.Select(c => c.Name).ToListAsync(ct);
+        if (EventCategories.Of(e).FirstOrDefault(n => !listed.Contains(n)) is { } unlisted)
         {
-            ModelState.AddModelError("Category", $"{e.Category} isn't in the category list. Add it under Categories first.");
+            ModelState.AddModelError("Category", $"{unlisted} isn't in the category list. Add it under Categories first.");
             return ValidationProblem(ModelState);
         }
         if (e.Image.Length > 0 && !images.Exists(e.Image))

@@ -39,10 +39,11 @@ public static class CategorySetup
         }
 
         // Events saved before categories were managed may say "Art", "art " etc. Store them all as "ART".
-        foreach (var e in db.Events.Where(x => x.Category != ""))
+        // Events saved before an event could have several categories get their one category as the list.
+        foreach (var e in db.Events.Where(x => x.Category != "" || x.Categories != ""))
         {
-            var normalized = EventLimits.NormalizeCategory(e.Category);
-            if (e.Category != normalized) e.Category = normalized;
+            // EF only writes rows whose values actually changed.
+            EventCategories.Set(e, e.Category, EventCategories.Parse(e.Categories));
         }
         db.SaveChanges();
     }
