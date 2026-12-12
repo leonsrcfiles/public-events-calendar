@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Events.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e928ba43ae8b287d832352dd7815a89702c664c5")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+43359a5699e56a6ffaffe1145f93212b75896c1d")]
 [assembly: System.Reflection.AssemblyProductAttribute("Events.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Events.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
