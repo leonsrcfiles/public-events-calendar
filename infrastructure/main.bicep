@@ -181,8 +181,9 @@ resource adminStorageRole 'Microsoft.Authorization/roleAssignments@2022-04-01' =
 
 // ---------------------------------------------------------------- Database
 
+// The region is part of the name: a server name can't be reused in another region, even after a failed create.
 resource sqlServer 'Microsoft.Sql/servers@2023-08-01' = {
-  name: 'sql-${baseName}-${suffix}'
+  name: 'sql-${baseName}-${take(uniqueString(resourceGroup().id, sqlLocation), 6)}'
   location: sqlLocation
   tags: tags
   properties: {
