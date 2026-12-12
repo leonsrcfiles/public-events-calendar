@@ -4,6 +4,8 @@ using '../main.bicep'
 
 param environmentName = 'prod'
 param location = 'westus2'
+// West US 2 wasn't accepting new SQL servers (Dec 11, 2026); West US 3 (Phoenix) is the nearest alternative.
+param sqlLocation = 'westus3'
 
 // The site's domain (www redirects to it at Cloudflare; see docs/DEPLOY.md).
 param customDomains = [

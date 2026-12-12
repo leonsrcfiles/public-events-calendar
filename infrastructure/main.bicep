@@ -18,6 +18,9 @@ param environmentName string
 
 param location string = resourceGroup().location
 
+@description('Region for the Azure SQL server and database. Some regions stop accepting new SQL servers for a while (RegionDoesNotAllowProvisioning); then pick a nearby one.')
+param sqlLocation string = location
+
 @description('Static Web Apps (Free) is only offered in a few regions.')
 @allowed(['westus2', 'centralus', 'eastus2', 'westeurope', 'eastasia'])
 param staticWebAppLocation string = 'westus2'
@@ -180,7 +183,7 @@ resource adminStorageRole 'Microsoft.Authorization/roleAssignments@2022-04-01' =
 
 resource sqlServer 'Microsoft.Sql/servers@2023-08-01' = {
   name: 'sql-${baseName}-${suffix}'
-  location: location
+  location: sqlLocation
   tags: tags
   properties: {
     minimalTlsVersion: '1.2'
@@ -212,7 +215,7 @@ resource sqlAllowAzure 'Microsoft.Sql/servers/firewallRules@2023-08-01' = {
 resource database 'Microsoft.Sql/servers/databases@2023-08-01' = {
   parent: sqlServer
   name: 'events'
-  location: location
+  location: sqlLocation
   tags: tags
   sku: {
     name: 'GP_S_Gen5'
