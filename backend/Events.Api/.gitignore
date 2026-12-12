@@ -2,3 +2,4 @@ events.db
 events.db-*
 uploads/
 bin/
+obj/

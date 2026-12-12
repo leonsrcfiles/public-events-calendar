@@ -1,0 +1,138 @@
+# Builds the API image, deploys the Azure infrastructure (infrastructure/main.bicep) with it, then builds and
+# uploads the site. Runs on every push to main (prod), or by hand from the Actions tab for any environment.
+#
+# Needs, per GitHub environment (Settings > Environments > prod), see docs/DEPLOY.md:
+#   variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID  (printed by infrastructure/scripts/bootstrap.ps1)
+#   secrets:   EMAIL_PASSWORD (Gmail app password), CLAUDE_API_KEY (optional),
+#              REGISTRY_USERNAME + REGISTRY_PASSWORD (only if the image package is private)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options: [prod]
+        default: prod
+
+concurrency:
+  group: deploy-${{ inputs.environment || 'prod' }}
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: ${{ inputs.environment || 'prod' }}
+  APP_NAME: lqc
+
+jobs:
+  image:
+    name: Build API image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-api:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend/Events.Api
+          push: true
+          tags: ${{ steps.name.outputs.image }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to ${{ inputs.environment || 'prod' }}
+    needs: image
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'prod' }}
+    permissions:
+      contents: read
+      id-token: write # sign in to Azure with GitHub's OIDC token (no stored Azure secret)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy infrastructure and API
+        id: infra
+        env:
+          API_IMAGE: ${{ needs.image.outputs.image }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+          CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          outputs=$(az deployment group create \
+            --resource-group "rg-$APP_NAME-$ENVIRONMENT" \
+            --name main \
+            --template-file infrastructure/main.bicep \
+            --parameters "infrastructure/environments/$ENVIRONMENT.bicepparam" \
+            --query properties.outputs --output json)
+          {
+            echo "resource_group=rg-$APP_NAME-$ENVIRONMENT"
+            echo "site=$(jq -r .staticWebAppName.value <<<"$outputs")"
+            echo "api_url=$(jq -r .apiUrl.value <<<"$outputs")"
+            echo "public_data_url=$(jq -r .publicDataUrl.value <<<"$outputs")"
+            echo "entra_tenant_id=$(jq -r .entraTenantId.value <<<"$outputs")"
+            echo "entra_client_id=$(jq -r .entraClientId.value <<<"$outputs")"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build site
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ steps.infra.outputs.api_url }}
+          VITE_PUBLIC_DATA_URL: ${{ steps.infra.outputs.public_data_url }}
+          # Admin sign-in (public identifiers, from the environment's .bicepparam file).
+          VITE_AZURE_TENANT_ID: ${{ steps.infra.outputs.entra_tenant_id }}
+          VITE_AZURE_CLIENT_ID: ${{ steps.infra.outputs.entra_client_id }}
+          VITE_API_SCOPE: api://${{ steps.infra.outputs.entra_client_id }}/Events.Manage
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Get the site's deployment token
+        id: token
+        run: |
+          token=$(az staticwebapp secrets list \
+            --name "${{ steps.infra.outputs.site }}" \
+            --resource-group "${{ steps.infra.outputs.resource_group }}" \
+            --query properties.apiKey --output tsv)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Upload site
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.token.outputs.token }}
+          action: upload
+          app_location: frontend/dist
+          output_location: ''
+          skip_app_build: true
+          skip_api_build: true
