@@ -15,8 +15,8 @@ param entraTenantId = '1dace42f-07aa-4872-9b75-d509fa1ac212'
 param entraClientId = 'c01b6abe-10a9-408e-bc56-d1e69f3f4a4f'
 
 // You: `az ad signed-in-user show --query "{login: userPrincipalName, id: id}"`
-param adminLogin = 'REPLACE_WITH_YOUR_SIGN_IN'
-param adminObjectId = 'REPLACE_WITH_YOUR_OBJECT_ID'
+param adminLogin = 'seattlequeercalendar_gmail.com#EXT#@seattlequeercalendargmail.onmicrosoft.com'
+param adminObjectId = '9ff55812-9772-4542-bc79-6db87b5a82ef'
 
 param alertEmail = 'seattlequeercalendar@gmail.com'
 param budgetStartDate = '2026-12-01'
