@@ -14,7 +14,9 @@ param(
     [string]$AppName = 'lqc',
     [string]$SqlitePath = 'backend/Events.Api/events.db',
     [string]$ImagesFolder = 'backend/Events.Api/uploads',
-    [switch]$SkipImport
+    [switch]$SkipImport,
+    # Skip step 1 (e.g. after adding the redirect addresses by hand in the Entra admin center).
+    [switch]$SkipRedirects
 )
 $ErrorActionPreference = 'Stop'
 
@@ -31,18 +33,21 @@ $params = Get-Content "infrastructure/environments/$Environment.bicepparam" -Raw
 $entraClientId = [regex]::Match($params, "param entraClientId = '([^']+)'").Groups[1].Value
 
 # ---- 1. Sign-in redirect addresses (kept: the ones already there, e.g. localhost) ----
-$domains = [regex]::Matches($params, "'([a-z0-9.-]+\.[a-z]{2,})'") | ForEach-Object { $_.Groups[1].Value } |
-    Where-Object { $_ -notmatch 'quickstart|gmail' }
-$wanted = @("https://$($o.siteHostname.value)/redirect.html") + ($domains | ForEach-Object { "https://$_/redirect.html" })
-$app = Invoke-Az ad app show --id $entraClientId --output json | ConvertFrom-Json
-$uris = @($app.spa.redirectUris) + $wanted | Where-Object { $_ } | Select-Object -Unique
-$body = Join-Path ([IO.Path]::GetTempPath()) 'spa-redirects.json'
-# Written without a byte-order mark, which az can't read.
-[IO.File]::WriteAllText($body, (@{ spa = @{ redirectUris = @($uris) } } | ConvertTo-Json -Depth 3))
-Invoke-Az rest --method PATCH --uri "https://graph.microsoft.com/v1.0/applications(appId='$entraClientId')" `
-    --headers 'Content-Type=application/json' --body "@$body" --output none
-Remove-Item $body
-Write-Host "Sign-in redirect addresses: $($uris -join ', ')"
+if (-not $SkipRedirects) {
+    $domains = [regex]::Matches($params, "'([a-z0-9.-]+\.[a-z]{2,})'") | ForEach-Object { $_.Groups[1].Value } |
+        Where-Object { $_ -notmatch 'quickstart|gmail' }
+    $wanted = @("https://$($o.siteHostname.value)/redirect.html") + ($domains | ForEach-Object { "https://$_/redirect.html" })
+    $app = Invoke-Az ad app show --id $entraClientId --output json | ConvertFrom-Json
+    $uris = @($app.spa.redirectUris) + $wanted | Where-Object { $_ } | Select-Object -Unique
+    $body = Join-Path ([IO.Path]::GetTempPath()) 'spa-redirects.json'
+    # Written without a byte-order mark, which az can't read.
+    [IO.File]::WriteAllText($body, (@{ spa = @{ redirectUris = @($uris) } } | ConvertTo-Json -Depth 3))
+    # By object id: the applications(appId='...') form gets mangled on its way through az.cmd on Windows.
+    Invoke-Az rest --method PATCH --uri "https://graph.microsoft.com/v1.0/applications/$($app.id)" `
+        --headers 'Content-Type=application/json' --body "@$body" --output none
+    Remove-Item $body
+    Write-Host "Sign-in redirect addresses: $($uris -join ', ')"
+}
 
 # ---- 2 & 3. Database access and import ----
 $ip = (Invoke-RestMethod -Uri 'https://api.ipify.org').Trim()
@@ -64,9 +69,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'grant-db-access failed' }
 
     if (-not $SkipImport) {
-        Write-Host "Importing $SqlitePath and $ImagesFolder (replaces everything in the Azure database)..."
+        # Full paths: dotnet run starts the app in the project's folder, not here.
+        $sqliteFull = (Resolve-Path $SqlitePath).Path
+        $imagesFull = (Resolve-Path $ImagesFolder).Path
+        Write-Host "Importing $sqliteFull and $imagesFull (replaces everything in the Azure database)..."
         & dotnet run --project backend/Events.Api --no-launch-profile -- import-sqlite `
-            --sqlite $SqlitePath --images-folder $ImagesFolder
+            --sqlite $sqliteFull --images-folder $imagesFull
         if ($LASTEXITCODE -ne 0) { throw 'import-sqlite failed' }
     }
 }

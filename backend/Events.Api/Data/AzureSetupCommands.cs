@@ -74,9 +74,20 @@ public static partial class AzureSetupCommands
 
     private static async Task<int> ImportAsync(EventsDbContext target, EventImages images, string? sqlitePath, string? imagesFolder, ILogger logger)
     {
-        if (string.IsNullOrWhiteSpace(sqlitePath) || !File.Exists(sqlitePath))
+        if (string.IsNullOrWhiteSpace(sqlitePath))
         {
             logger.LogError("Pass --sqlite <path to events.db>.");
+            return 1;
+        }
+        if (!File.Exists(sqlitePath))
+        {
+            logger.LogError("No file at {Path}. Pass a full path (relative paths start from {Folder}).",
+                Path.GetFullPath(sqlitePath), Environment.CurrentDirectory);
+            return 1;
+        }
+        if (!string.IsNullOrWhiteSpace(imagesFolder) && !Directory.Exists(imagesFolder))
+        {
+            logger.LogError("No folder at {Path}.", Path.GetFullPath(imagesFolder));
             return 1;
         }
 

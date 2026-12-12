@@ -13,7 +13,7 @@ param environmentName string
 
 param location string = 'westus2'
 
-@description('GitHub repository as owner/name.')
+@description('GitHub repository as it appears in GitHub\'s OIDC token subject: owner/name, or owner@ownerId/name@repoId for repositories that use immutable ids.')
 param githubRepository string
 
 var resourceGroupName = 'rg-${appName}-${environmentName}'
