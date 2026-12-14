@@ -22,7 +22,7 @@ $account = Invoke-Az account show --output json | ConvertFrom-Json
 Write-Host "Subscription: $($account.name) ($($account.id))"
 
 # Services this app uses; a new subscription may not have them turned on yet.
-foreach ($ns in 'Microsoft.App', 'Microsoft.OperationalInsights', 'Microsoft.Sql', 'Microsoft.Storage', 'Microsoft.Web', 'Microsoft.ManagedIdentity', 'Microsoft.Consumption') {
+foreach ($ns in 'Microsoft.App', 'Microsoft.OperationalInsights', 'Microsoft.Sql', 'Microsoft.Storage', 'Microsoft.Web', 'Microsoft.ManagedIdentity', 'Microsoft.Consumption', 'Microsoft.Portal') {
     Invoke-Az provider register --namespace $ns --output none
 }
 

@@ -429,6 +429,30 @@ resource budget 'Microsoft.Consumption/budgets@2023-11-01' = {
   }
 }
 
+// ---------------------------------------------------------------- Portal dashboard
+
+module dashboard 'modules/dashboard.bicep' = {
+  name: 'dashboard'
+  params: {
+    name: 'dash-${baseName}'
+    title: 'Leon\'s Queer Calendar – ${environmentName}'
+    location: location
+    tags: tags
+    siteId: site.id
+    siteHostname: site.properties.defaultHostname
+    customDomains: customDomains
+    storageId: storage.id
+    publicDataUrl: '${storage.properties.primaryEndpoints.blob}${publicContainer.name}'
+    databaseId: database.id
+    apiId: api.id
+    apiUrl: 'https://${api.properties.configuration.ingress.fqdn}'
+    botJobId: botJob.id
+    logsId: logs.id
+    budgetName: budget.name
+    monthlyBudget: monthlyBudget
+  }
+}
+
 // ---------------------------------------------------------------- Outputs (read by the deploy workflow and scripts)
 
 output staticWebAppName string = site.name
@@ -444,3 +468,4 @@ output apiIdentityClientId string = apiIdentity.properties.clientId
 output botJobName string = botJob.name
 output entraTenantId string = entraTenantId
 output entraClientId string = entraClientId
+output dashboardUrl string = dashboard.outputs.url

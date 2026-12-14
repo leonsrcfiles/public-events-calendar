@@ -45,7 +45,7 @@ Add these records in Cloudflare (dash.cloudflare.com > $Domain > DNS > Records):
   CNAME  @      $siteHost       DNS only (grey cloud)
   CNAME  www    $siteHost       Proxied (orange cloud)
 
-Then, for www to redirect to $Domain: Rules > Redirect Rules > Create rule ("Redirect from WWW to root"
+Then, for www to redirect to ${Domain}: Rules > Redirect Rules > Create rule ("Redirect from WWW to root"
 template), or: hostname equals www.$Domain -> dynamic redirect to concat("https://$Domain", http.request.uri.path), 301.
 
 Keep the @ record "DNS only": Azure issues and renews the site's HTTPS certificate itself.
