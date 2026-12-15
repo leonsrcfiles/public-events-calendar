@@ -7,8 +7,19 @@ import './index.css'
 import App from './App.tsx'
 import { AdminProvider } from './auth/AdminProvider.tsx'
 import { msalInstance } from './auth/authConfig.ts'
+import { ComingSoon } from './components/ComingSoon.tsx'
+import { showComingSoon } from './launch.ts'
 
 async function start() {
+  if (showComingSoon()) {
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <ComingSoon />
+      </StrictMode>,
+    )
+    return
+  }
+
   if (msalInstance) {
     await msalInstance.initialize()
     const result = await msalInstance.handleRedirectPromise()

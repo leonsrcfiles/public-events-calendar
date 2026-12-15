@@ -1,0 +1,76 @@
+.coming-soon {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 48px 20px;
+  background: var(--ink);
+  color: var(--paper);
+  text-align: center;
+}
+
+.coming-soon-inner {
+  max-width: 900px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.coming-soon-star {
+  font-size: 34px;
+  color: var(--white);
+  text-shadow: var(--glow);
+  animation: coming-soon-twinkle 3.2s ease-in-out infinite;
+}
+
+.coming-soon-title {
+  margin: 0;
+  font-family: var(--font-lights);
+  font-weight: 400;
+  font-size: clamp(38px, 8.5vw, 104px);
+  line-height: 1;
+  color: var(--white);
+  -webkit-text-stroke: 0.02em #fff;
+  paint-order: stroke fill;
+  text-shadow: var(--glow);
+}
+
+.coming-soon-title span {
+  white-space: nowrap;
+}
+
+.coming-soon-kicker {
+  margin: 6px 0 0;
+  font-family: var(--font-sans);
+  font-weight: 800;
+  font-size: clamp(13px, 1.6vw, 17px);
+  letter-spacing: 0.5em;
+  margin-right: -0.5em; /* keep the spaced-out letters centred */
+  color: var(--white);
+}
+
+.coming-soon-text {
+  margin: 0;
+  max-width: 34em;
+  font-size: clamp(14px, 1.4vw, 16px);
+  line-height: 1.6;
+  color: var(--smoke);
+}
+
+.coming-soon-tagline {
+  margin: 18px 0 0;
+  font-weight: 300;
+  font-size: clamp(11px, 1.1vw, 13px);
+  letter-spacing: 0.12em;
+  color: var(--ash);
+}
+
+@keyframes coming-soon-twinkle {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.88); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coming-soon-star { animation: none; }
+}
