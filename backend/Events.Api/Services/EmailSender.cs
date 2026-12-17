@@ -1,5 +1,5 @@
-using System.Net;
-using System.Net.Mail;
+using MailKit.Security;
+using MimeKit;
 using Microsoft.Extensions.Options;
 
 namespace Events.Api.Services;
@@ -31,6 +31,8 @@ public interface IEmailSender
     Task SendContactMessageAsync(string name, string email, string? subject, string message, CancellationToken ct);
 }
 
+// Sends with MailKit: System.Net.Mail.SmtpClient (used before) is no longer recommended by Microsoft and on Linux
+// it failed against Gmail with only "The connection was closed" during AUTH, hiding Gmail's real reply.
 public class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSender
 {
     private readonly EmailOptions _options = options.Value;
@@ -42,24 +44,22 @@ public class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSender
         var safeName = OneLine(name);
         var safeSubject = string.IsNullOrWhiteSpace(subject) ? "New message" : OneLine(subject);
 
-        using var mail = new MailMessage
-        {
-            From = new MailAddress(_options.Username!, _options.FromName),
-            Subject = $"[Contact] {safeSubject} — from {safeName}",
-            Body = $"Name: {safeName}\nEmail: {email}\n\n{message}\n",
-            IsBodyHtml = false,
-        };
-        mail.To.Add(_options.ContactRecipient);
+        var mail = new MimeMessage();
+        mail.From.Add(new MailboxAddress(_options.FromName, _options.Username!.Trim()));
+        mail.To.Add(MailboxAddress.Parse(_options.ContactRecipient));
         // Hitting "Reply" in Gmail goes straight to the visitor.
-        mail.ReplyToList.Add(new MailAddress(email, safeName));
+        mail.ReplyTo.Add(new MailboxAddress(safeName, email));
+        mail.Subject = $"[Contact] {safeSubject} — from {safeName}";
+        mail.Body = new TextPart("plain") { Text = $"Name: {safeName}\nEmail: {email}\n\n{message}\n" };
 
-        using var client = new SmtpClient(_options.SmtpHost, _options.SmtpPort)
-        {
-            EnableSsl = true,
-            DeliveryMethod = SmtpDeliveryMethod.Network,
-            Credentials = new NetworkCredential(_options.Username, _options.Password),
-        };
-        await client.SendMailAsync(mail, ct);
+        using var client = new MailKit.Net.Smtp.SmtpClient { Timeout = 30_000 };
+        // Port 465 = TLS from the start; 587 (default) = STARTTLS.
+        var security = _options.SmtpPort == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
+        await client.ConnectAsync(_options.SmtpHost, _options.SmtpPort, security, ct);
+        // Gmail shows app passwords in groups ("abcd efgh ijkl mnop"); the spaces aren't part of the password.
+        await client.AuthenticateAsync(_options.Username!.Trim(), _options.Password!.Replace(" ", ""), ct);
+        await client.SendAsync(mail, ct);
+        await client.DisconnectAsync(true, ct);
     }
 
     // Keep user text out of mail headers' line structure.
