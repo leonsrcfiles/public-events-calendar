@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { botApi, suggestionsApi, type BotStatus, type PasteResult, type Suggestion } from '../api/bot';
+import { botApi, suggestionsApi, type BotStatus, type Suggestion } from '../api/bot';
 import type { Category } from '../api/categories';
 import { imageSrc } from '../api/events';
 import type { Location } from '../api/locations';
 import { categoryBackground, normalizeCategory, readableTextColor } from '../categories';
 import { describeRecurrence } from '../recurrence';
-import { PastePost } from './PastePost';
 
 type Props = {
   categories: Category[];
@@ -94,15 +93,6 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     }
   }
 
-  // After a paste: show the new finds; if there's exactly one, go straight to its form.
-  async function handleRead(result: PasteResult) {
-    if (result.added.length === 1) {
-      onReview(result.added[0]);
-      return;
-    }
-    await refresh();
-  }
-
   async function dismiss(s: Suggestion) {
     setBusy(true);
     setError(null);
@@ -138,7 +128,7 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
   if (status?.running && run) {
     statusText = `Checking ${run.scope.toLowerCase() === 'all locations' ? 'all events pages' : run.scope}… ${plural(run.postsRead, 'page')} read, ${plural(run.eventsFound, 'event')} found so far.`;
   } else if (run?.finishedUtc) {
-    statusText = `Last checked ${formatStamp(run.finishedUtc)}: ${plural(run.postsRead, 'changed page')} read, ${plural(run.eventsFound, 'event')} found${run.errors ? `, ${plural(run.errors, 'problem')}` : ''}.`;
+    statusText = `Last checked ${formatStamp(run.finishedUtc)}: ${plural(run.postsRead, 'page')} read, ${plural(run.eventsFound, 'event')} found${run.errors ? `, ${plural(run.errors, 'problem')}` : ''}.`;
   }
   const schedule = status?.dailyEnabled ? `Checks every day at ${hourLabel(status.dailyRunHour)}.` : 'Daily checks are off.';
 
@@ -146,13 +136,8 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     <div className="category-manager review-queue event-form">
       <h2>To review</h2>
       <p className="manager-hint">
-        Events found on your locations’ events pages or in posts you paste. Nothing goes on the calendar until you
-        add it.
+        Events the bot found on your locations’ events pages. Nothing goes on the calendar until you add it.
       </p>
-
-      {status?.claudeReady && (
-        <PastePost locations={locations} getAccessToken={getAccessToken} onRead={(r) => void handleRead(r)} />
-      )}
 
       <h3>Events pages</h3>
       <div className="bot-bar">
@@ -267,7 +252,7 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
                       View the event ↗
                     </a>
                   ) : (
-                    <span className="suggestion-source">From a pasted post</span>
+                    <span className="suggestion-source">No link to the event</span>
                   )}
                 </div>
                 <div className="suggestion-actions">

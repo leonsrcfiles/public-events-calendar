@@ -35,11 +35,8 @@ public static class SuggestionLimits
     public const int MaxDismissAtOnce = 1000;
 }
 
-/// <summary>Result of reading a pasted post: the new suggestions, plus how many were skipped and why.</summary>
-public record PasteResponse(int Found, IEnumerable<SuggestionResponse> Added, int Duplicates, int OutOfRange);
-
 /// <summary>Check one location (by id) or, when LocationId is null, all of them.</summary>
-/// <param name="IncludeDismissed">Suggest again events the admin dismissed before (and re-read pages read before).</param>
+/// <param name="IncludeDismissed">Suggest again events the admin dismissed before.</param>
 public record BotRunRequest(int? LocationId, bool IncludeDismissed = false);
 
 public record BotRunResponse(
@@ -63,7 +60,6 @@ public record BotRunResponse(
 
 public record BotStatusResponse(
     bool Running,
-    bool ClaudeReady,
     bool DailyEnabled,
     int DailyRunHour,
     int Pending,

@@ -12,7 +12,7 @@ public sealed record PartifulLink(string Url, string FallbackImageUrl);
 // Some venues' events pages are just flyers that link to Partiful (e.g. The Seattle Eagle,
 // http://www.seattleeagle.com/Events.html). Each Partiful event page carries its details in the HTML, in
 // <script id="__NEXT_DATA__"> (props.pageProps.event: title, startDate/endDate in UTC, description, visibility,
-// status), plus an og:image flyer. So the bot follows the links and reads each event: no Claude needed.
+// status), plus an og:image flyer. So the bot follows the links and reads each event.
 // Partiful's robots.txt only blocks AI-training crawlers.
 public static partial class PartifulEvents
 {

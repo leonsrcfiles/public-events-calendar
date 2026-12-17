@@ -7,7 +7,7 @@ namespace Events.Api.Services.Bot;
 
 // Reads pages that list a bar's regular nights in plain sentences instead of dates, like Pony's home page
 // (https://www.ponyseattle.com/): a banner image, a short title line, then "2nd Fridays starting at 9pm is ...".
-// Each night becomes one repeating event from its next date on. No Claude needed.
+// Each night becomes one repeating event from its next date on.
 //
 // What it understands:
 //   "Every Sunday", "Every Tuesday from 9pm"            -> FREQ=WEEKLY;BYDAY=SU / TU

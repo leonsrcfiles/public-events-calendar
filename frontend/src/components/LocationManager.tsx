@@ -84,7 +84,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
     if (d.url.trim() && !isWebUrl(d.url)) return 'Links must start with http:// or https://.';
     if (d.eventsUrl.trim() && !isWebUrl(d.eventsUrl)) return 'Events pages must start with http:// or https://.';
     if (/instagram\.com/i.test(d.eventsUrl)) {
-      return 'Instagram can’t be read automatically. Use a website or ticket page, or paste posts in To review.';
+      return 'Instagram can’t be read automatically. Use a website or ticket page instead.';
     }
     return null;
   }

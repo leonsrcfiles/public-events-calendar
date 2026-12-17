@@ -17,7 +17,6 @@ namespace Events.Api.Controllers;
 public class BotController(
     EventsDbContext db,
     EventBot bot,
-    ClaudeEventReader claude,
     IOptionsMonitor<EventBotOptions> options) : ControllerBase
 {
     [HttpGet("status")]
@@ -28,7 +27,6 @@ public class BotController(
         var o = options.CurrentValue;
         return new BotStatusResponse(
             bot.IsRunning,
-            claude.IsConfigured,
             o.DailyEnabled,
             o.DailyRunHour,
             pending,

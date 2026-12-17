@@ -57,7 +57,7 @@ public sealed partial record KnownEvent(
     }
 }
 
-/// <summary>What happened to the events Claude found in one page or pasted post.</summary>
+/// <summary>What happened to the events found on one events page.</summary>
 /// <param name="Merged">Dates folded into a repeating suggestion (see RepeatFinder), beyond its first date.</param>
 /// <param name="LinksAdded">Calendar events that had no link and got the one found for them.</param>
 /// <param name="Updated">Known events (waiting or on the calendar) whose description or flyer was updated from the venue.</param>
@@ -72,7 +72,7 @@ public record AddResult(List<EventSuggestion> Added, int Duplicates, int OutOfRa
 /// <param name="Dates">Its dates (skipped ones left out) from yesterday to past the bot's range, to report differences.</param>
 public sealed record KnownSeries(Guid Id, string Title, string Location, DateOnly First, DateOnly? Last, IReadOnlySet<DateOnly> Dates);
 
-// Turns events Claude found into pending suggestions: skips past/far-off events and duplicates, picks the
+// Turns events the bot's readers found into pending suggestions: skips past/far-off events and duplicates, picks the
 // location and category, saves flyers. Used by the daily/manual check and by "Paste a post".
 // It only adds to the DbContext: the caller saves.
 public class SuggestionBuilder
@@ -298,7 +298,7 @@ public class SuggestionBuilder
             var (locationId, locationName) = (c.LocationId, c.LocationName);
 
             // Category keywords decide. Events hold one category, so the first match (in filter-bar order) wins.
-            // With no keyword match, keep the category Claude picked (pasted posts, non-Squarespace pages), if listed.
+            // With no keyword match, keep the category the reader gave (if any), if listed.
             var matches = keywords.Match(f.Title, f.Description);
             var category = matches.Count > 0 ? matches[0] : EventLimits.NormalizeCategory(f.Category);
             if (!Categories.Contains(category)) category = string.Empty;
@@ -389,8 +389,8 @@ public class SuggestionBuilder
         return list;
     }
 
-    // Updates come only from sources read without Claude: Claude rewords descriptions each time it reads a page, which
-    // would look like a change on every check.
+    // Updates come only from the readers that know which event is which (own pages, regular nights); older suggestions
+    // read by AI (before Dec 2026) or pasted aren't updated.
     private static bool CanRefresh(string sourceKey) => HasOwnPage(sourceKey) || sourceKey == RegularNightsSourceKey;
 
     // A found event that's already known: update its description and flyer where the venue changed or added them, on
@@ -648,7 +648,7 @@ public class SuggestionBuilder
         return changed;
     }
 
-    // The given location; otherwise the listed location matching the venue Claude read; otherwise the venue as written.
+    // The given location; otherwise the listed location matching the venue as read; otherwise the venue as written.
     private (int? Id, string Name) PickLocation(Location? location, string venue)
     {
         if (location is not null) return (location.Id, location.Name);

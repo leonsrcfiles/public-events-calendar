@@ -2,11 +2,6 @@ using System.Text.Json.Nodes;
 
 namespace Events.Api.Services.Bot;
 
-/// <summary>A web page to read events from.</summary>
-/// <param name="Key">Unique id for "already read" tracking: web:hash of the url and page.</param>
-/// <param name="Published">When it was posted, if known.</param>
-public record SourcePost(string Key, string Url, DateTimeOffset? Published, string Text, IReadOnlyList<string> ImageUrls);
-
 /// <summary>A location's events page couldn't be read (bad link, page down…).</summary>
 public class BotSourceException(string message) : Exception(message);
 

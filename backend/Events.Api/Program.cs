@@ -43,14 +43,13 @@ builder.Services.AddSingleton<EventImages>();
 builder.Services.AddSingleton<PublicSnapshot>();
 builder.Services.AddSingleton<DatabaseStartup>();
 
-// ---------- Event bot: reads locations' events pages (and pasted posts) with Claude, saves events for review ----------
+// ---------- Event bot: reads locations' events pages with its own readers (no AI), saves events for review ----------
 builder.Services.Configure<EventBotOptions>(builder.Configuration.GetSection(EventBotOptions.Section));
 builder.Services.AddHttpClient<WebPageReader>(c =>
 {
     c.Timeout = TimeSpan.FromSeconds(30);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; LeonsQueerCalendarBot/1.0)");
 });
-builder.Services.AddHttpClient<ClaudeEventReader>(c => c.Timeout = TimeSpan.FromMinutes(3));
 builder.Services.AddHttpClient(EventBot.ImageClient, c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<EventBot>();
 builder.Services.AddHostedService<EventBotScheduler>();

@@ -59,10 +59,6 @@ param emailUsername string
 @secure()
 param emailPassword string = ''
 
-@description('Anthropic API key for the bot\'s "Paste a post" and unknown events pages. Optional.')
-@secure()
-param claudeApiKey string = ''
-
 @description('Most vCores the database may use (serverless). The free offer covers 100,000 vCore-seconds a month.')
 param sqlMaxVCores int = 1
 
@@ -271,7 +267,6 @@ resource containerEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
 
 var secrets = concat(
   empty(emailPassword) ? [] : [{ name: 'email-password', value: emailPassword }],
-  empty(claudeApiKey) ? [] : [{ name: 'claude-api-key', value: claudeApiKey }],
   empty(registryPassword) ? [] : [{ name: 'registry-password', value: registryPassword }]
 )
 
@@ -301,8 +296,7 @@ var appSettings = concat(
     { name: 'Cors__AllowedOrigins__0', value: 'https://${site.properties.defaultHostname}' }
   ],
   map(range(0, length(customDomains)), i => { name: 'Cors__AllowedOrigins__${i + 1}', value: 'https://${customDomains[i]}' }),
-  empty(emailPassword) ? [] : [{ name: 'Email__Password', secretRef: 'email-password' }],
-  empty(claudeApiKey) ? [] : [{ name: 'EventBot__Claude__ApiKey', secretRef: 'claude-api-key' }]
+  empty(emailPassword) ? [] : [{ name: 'Email__Password', secretRef: 'email-password' }]
 )
 
 resource api 'Microsoft.App/containerApps@2024-03-01' = {

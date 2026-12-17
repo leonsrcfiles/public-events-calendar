@@ -10,7 +10,7 @@ namespace Events.Api.Services.Bot;
 
 // Reads schema.org Event data that many sites put in their pages for search engines:
 // <script type="application/ld+json">{"@type": "Event", "name": …, "startDate": …, "offers": {"url": …}}</script>.
-// Massive's calendar (https://www.massive.club/calendar, a Webflow site) has one per event card. No Claude needed.
+// Massive's calendar (https://www.massive.club/calendar, a Webflow site) has one per event card.
 //
 // Some sites (Massive included) give only a date ("Dec 10, 2026") in that data. When a page lists several events,
 // the time is then taken from the event's own card around the script (Massive: a hidden "Dec 10, 2026 8:00 PM").

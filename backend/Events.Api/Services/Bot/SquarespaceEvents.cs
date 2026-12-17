@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace Events.Api.Services.Bot;
 
 // Reads the events list that Squarespace sites show (e.g. https://www.kremwerk.com/upcoming) straight from the
-// page's HTML: no Claude needed. Each upcoming event is an <article class="eventlist-event--upcoming"> with a title
+// page's HTML. Each upcoming event is an <article class="eventlist-event--upcoming"> with a title
 // link, a "Google Calendar" link holding exact UTC start/end times, the room, categories, a thumbnail and a description.
 public static partial class SquarespaceEvents
 {

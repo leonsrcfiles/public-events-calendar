@@ -9,12 +9,11 @@ namespace Events.Api.Services.Bot;
 // Checks each location's events page and saves the events it finds as suggestions for an admin to review.
 // Squarespace events lists (like Kremwerk's), pages listing regular nights in sentences (like Pony's), pages with
 // schema.org event data (like Massive's) and pages linking to Partiful events (like The Eagle's) are read straight
-// from the HTML; other pages are read by Claude, only when they've changed. One run at a time; runs happen in the background.
-// (Instagram isn't read automatically: most venue accounts are age-restricted. Admins paste posts instead.)
+// from the HTML, as are EventsCalendar.co feeds. Other pages are reported as unreadable: the bot uses no AI.
+// One run at a time; runs happen in the background. (Instagram isn't read: most venue accounts are age-restricted.)
 public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<EventBot> logger)
 {
     public const string ImageClient = "event-bot-images";
-    public const int MaxImageBytes = 5 * 1024 * 1024; // Claude API limit per image
 
     private readonly SemaphoreSlim gate = new(1, 1);
 
@@ -98,7 +97,6 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<EventsDbContext>();
         var images = sp.GetRequiredService<EventImages>();
-        var claude = sp.GetRequiredService<ClaudeEventReader>();
         var web = sp.GetRequiredService<WebPageReader>();
         var imageHttp = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ImageClient);
         var options = sp.GetRequiredService<IOptionsMonitor<EventBotOptions>>().CurrentValue;
@@ -155,12 +153,6 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 {
                     Note($"{location.Name}: {await CheckLocationAsync(location)}");
                     foreach (var note in builder.TakeSeriesNotes()) Note($"  {note}");
-                }
-                catch (ClaudeException ex) when (ex.StopRun)
-                {
-                    Note($"{location.Name}: {ex.Message} Stopped checking.");
-                    run.Errors++;
-                    break;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
@@ -230,7 +222,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
             {
                 if (IsInstagram(location.EventsUrl))
                 {
-                    throw new BotSourceException("Instagram pages can't be read automatically. Use a website or ticket page, or paste its posts in To review.");
+                    throw new BotSourceException("Instagram pages can't be read automatically. Use a website or ticket page instead.");
                 }
 
                 var (html, baseUri) = await web.FetchAsync(location.EventsUrl, ct);
@@ -319,41 +311,9 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     return string.Join(", ", parts) + ".";
                 }
 
-                if (!claude.IsConfigured)
-                {
-                    throw new BotSourceException("This page needs Claude to read it, and Claude isn't set up yet (see docs/EVENT_BOT_SETUP.md).");
-                }
-
-                var page = WebPageReader.ToPost(location.EventsUrl, html, baseUri);
-                var readBefore = await db.ProcessedPosts.FirstOrDefaultAsync(p => p.Key == page.Key, ct);
-                if (readBefore is not null && !includeDismissed) return "no changes since the last check.";
-
-                var pageImages = await DownloadImagesAsync(imageHttp, page.ImageUrls, Math.Clamp(options.MaxImagesPerPage, 0, 10), ct);
-                var found = await claude.ReadAsync(new PostToRead(
-                    location, page.Url, Pasted: false, page.Text, pageImages, builder.Categories,
-                    builder.Locations.Select(l => l.Name).ToList(), builder.Today), ct);
-                var result = await builder.AddAsync(found, pageImages, location, page.Url, page.Key, ct);
-
-                if (readBefore is null)
-                {
-                    db.ProcessedPosts.Add(new ProcessedPost
-                    {
-                        Key = page.Key,
-                        LocationId = location.Id,
-                        EventsFound = result.Added.Count,
-                        ProcessedUtc = DateTime.UtcNow,
-                    });
-                }
-                else
-                {
-                    readBefore.EventsFound = result.Added.Count;
-                    readBefore.ProcessedUtc = DateTime.UtcNow;
-                }
-                run.PostsRead++;
-                run.EventsFound += result.Added.Count;
-
-                var known = result.Duplicates > 0 ? $" ({result.Duplicates} already known)" : "";
-                return $"page read, {Plural(result.Added.Count, "new event")} found{known}{LinksNote(result)}.";
+                // None of the bot's readers recognised the page. (The bot doesn't use AI to read pages.)
+                throw new BotSourceException(
+                    "The bot can't read this kind of events page yet. Add its events by hand, or ask for a reader for this site.");
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -386,29 +346,6 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         {
             return null; // the event is still suggested, just without a flyer
         }
-    }
-
-    private static async Task<List<PostImage>> DownloadImagesAsync(HttpClient http, IReadOnlyList<string> urls, int max, CancellationToken ct)
-    {
-        var result = new List<PostImage>();
-        foreach (var url in urls)
-        {
-            if (result.Count >= max) break;
-            try
-            {
-                using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-                if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxImageBytes) continue;
-                var bytes = await response.Content.ReadAsByteArrayAsync(ct);
-                if (bytes.Length > MaxImageBytes) continue;
-                var mediaType = EventImages.MediaTypeOf(bytes);
-                if (mediaType is not null) result.Add(new PostImage(bytes, mediaType));
-            }
-            catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested)
-            {
-                // A missing image just means Claude reads the page without it.
-            }
-        }
-        return result;
     }
 
     // Pending suggestions whose date has passed are of no use: mark them expired and free their images.
@@ -452,7 +389,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 
     private static string Describe(Exception ex) => ex switch
     {
-        BotSourceException or ClaudeException => ex.Message,
+        BotSourceException => ex.Message,
         HttpRequestException => $"Couldn't open the events page ({ex.Message}).",
         TaskCanceledException => "The events page took too long to answer.",
         _ => $"Something went wrong ({ex.GetType().Name}: {ex.Message}).",

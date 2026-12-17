@@ -18,13 +18,8 @@ namespace Events.Api.Controllers;
 public class SuggestionsController(
     EventsDbContext db,
     EventImages images,
-    ClaudeEventReader claude,
-    IOptionsMonitor<EventBotOptions> options,
     ILogger<SuggestionsController> logger) : ControllerBase
 {
-    public const int MaxPastedImages = 4;
-    public const int MaxPastedText = 10_000;
-
     // Pending suggestions, soonest first.
     [HttpGet]
     public async Task<ActionResult<IEnumerable<SuggestionResponse>>> List(CancellationToken ct)
@@ -35,68 +30,6 @@ public class SuggestionsController(
             .Take(500)
             .ToListAsync(ct);
         return Ok(pending.Select(SuggestionResponse.From));
-    }
-
-    // "Paste a post": screenshots and/or caption text (usually from Instagram, which can't be read automatically).
-    // Claude reads them; the events found are added as pending suggestions and returned.
-    [HttpPost("read")]
-    [RequestSizeLimit(30 * 1024 * 1024)]
-    public async Task<ActionResult<PasteResponse>> Read(
-        [FromForm] string? text, [FromForm] int? locationId, [FromForm] List<IFormFile>? files, CancellationToken ct)
-    {
-        if (!claude.IsConfigured)
-        {
-            return Problem(title: "Claude isn't set up yet. Add EventBot:Claude:ApiKey (see docs/EVENT_BOT_SETUP.md).",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-
-        text = text?.Trim() ?? string.Empty;
-        files ??= [];
-        if (text.Length == 0 && files.Count == 0) return Invalid("Paste a screenshot or some text first.");
-        if (text.Length > MaxPastedText) return Invalid($"The text can be up to {MaxPastedText:N0} characters.");
-        if (files.Count > MaxPastedImages) return Invalid($"Paste up to {MaxPastedImages} images at a time.");
-
-        var pasted = new List<PostImage>();
-        foreach (var file in files)
-        {
-            if (file.Length == 0 || file.Length > EventBot.MaxImageBytes) return Invalid("Each image can be up to 5 MB.");
-            using var stream = new MemoryStream();
-            await file.CopyToAsync(stream, ct);
-            var bytes = stream.ToArray();
-            var mediaType = EventImages.MediaTypeOf(bytes);
-            if (mediaType is null) return Invalid("Images must be JPEG, PNG, GIF or WebP.");
-            pasted.Add(new PostImage(bytes, mediaType));
-        }
-
-        Location? location = null;
-        if (locationId is not null)
-        {
-            location = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == locationId, ct);
-            if (location is null) return Invalid("That location wasn't found.");
-        }
-
-        var builder = await SuggestionBuilder.CreateAsync(db, images, options.CurrentValue.MaxDaysAhead, includeDismissed: false, ct);
-        IReadOnlyList<FoundEvent> found;
-        try
-        {
-            found = await claude.ReadAsync(new PostToRead(
-                location, string.Empty, Pasted: true, text, pasted, builder.Categories,
-                builder.Locations.Select(l => l.Name).ToList(), builder.Today), ct);
-        }
-        catch (ClaudeException ex)
-        {
-            return Problem(title: ex.Message, statusCode: StatusCodes.Status502BadGateway);
-        }
-        catch (HttpRequestException)
-        {
-            return Problem(title: "Couldn't reach Claude. Try again in a minute.", statusCode: StatusCodes.Status502BadGateway);
-        }
-
-        var result = await builder.AddAsync(found, pasted, location, string.Empty, "paste", ct);
-        await db.SaveChangesAsync(ct);
-        logger.LogInformation("Pasted post read by {User}: {Found} found, {Added} added", CurrentUser(), found.Count, result.Added.Count);
-
-        return Ok(new PasteResponse(found.Count, result.Added.Select(SuggestionResponse.From), result.Duplicates, result.OutOfRange));
     }
 
     // Adds the event (as the admin edited it in the event form) to the calendar and marks the suggestion done.
@@ -179,12 +112,6 @@ public class SuggestionsController(
         }
         logger.LogInformation("{Count} suggestions dismissed at once by {User}", pending.Count, CurrentUser());
         return Ok(new DismissManyResponse(pending.Count));
-    }
-
-    private ActionResult Invalid(string message)
-    {
-        ModelState.AddModelError(string.Empty, message);
-        return ValidationProblem(ModelState);
     }
 
     private string CurrentUser() =>
