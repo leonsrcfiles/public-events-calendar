@@ -5,7 +5,7 @@
 //   Visitors ──► Static Web App (free)  ──► the React site
 //            └─► Blob Storage "public"  ──► data/*.json (calendar snapshot) + images/*
 //   Admins   ──► Container App (API, scales to zero) ──► Azure SQL (free offer, pauses when idle)
-//   Daily    ──► Container Apps Job (same image, --run-bot)
+//   On demand ─► Container Apps Job (same image, --run-bot; started by hand, no schedule)
 //
 // Targets $0/month: every piece is on a free plan or inside a monthly free allowance. A budget alert emails you
 // if anything starts costing money.
@@ -62,9 +62,6 @@ param emailPassword string = ''
 @description('Anthropic API key for the bot\'s "Paste a post" and unknown events pages. Optional.')
 @secure()
 param claudeApiKey string = ''
-
-@description('When the bot job runs (cron, UTC). 15:00 UTC is 7 AM in Seattle in winter, 8 AM in summer.')
-param botSchedule string = '0 15 * * *'
 
 @description('Most vCores the database may use (serverless). The free offer covers 100,000 vCore-seconds a month.')
 param sqlMaxVCores int = 1
@@ -299,7 +296,7 @@ var appSettings = concat(
     { name: 'AzureAd__TenantId', value: entraTenantId }
     { name: 'AzureAd__ClientId', value: entraClientId }
     { name: 'Email__Username', value: emailUsername }
-    // The bot job runs the daily check; the API's own timer would never fire while it's scaled to zero.
+    // No daily check: the bot runs only when an admin starts it.
     { name: 'EventBot__DailyEnabled', value: 'false' }
     { name: 'Cors__AllowedOrigins__0', value: 'https://${site.properties.defaultHostname}' }
   ],
@@ -368,9 +365,10 @@ resource botJob 'Microsoft.App/jobs@2024-03-01' = {
   properties: {
     environmentId: containerEnv.id
     configuration: {
-      triggerType: 'Schedule'
-      scheduleTriggerConfig: {
-        cronExpression: botSchedule
+      // On demand only (Leon checks every event anyway): the admin "Check now" button runs the bot in the API.
+      // This job can still be started by hand: portal > the job > Run now, or `az containerapp job start`.
+      triggerType: 'Manual'
+      manualTriggerConfig: {
         parallelism: 1
         replicaCompletionCount: 1
       }
