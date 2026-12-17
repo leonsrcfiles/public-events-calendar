@@ -41,6 +41,7 @@ builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<PublicStorage>();
 builder.Services.AddSingleton<EventImages>();
 builder.Services.AddSingleton<PublicSnapshot>();
+builder.Services.AddSingleton<DatabaseStartup>();
 
 // ---------- Event bot: reads locations' events pages (and pasted posts) with Claude, saves events for review ----------
 builder.Services.Configure<EventBotOptions>(builder.Configuration.GetSection(EventBotOptions.Section));
@@ -133,43 +134,26 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
-// Create the database (and sample data in Development).
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
-    var created = db.Database.EnsureCreated();
-    // Columns first: the other setup steps read whole Events rows, which fails while a mapped column is missing.
-    RecurrenceSetup.Initialize(db);
-    CategorySetup.Initialize(db, created);
-    LocationSetup.Initialize(db, created);
-    BotSetup.Initialize(db);
-    // Again for EventSuggestions, in case BotSetup only just created that table on an older file.
-    RecurrenceSetup.Initialize(db);
-    // Sample events only for a brand-new local database, so clearing the calendar doesn't bring them back.
-    if (app.Environment.IsDevelopment() && created)
-    {
-        SeedData.Initialize(db);
-    }
-}
-
 var snapshot = app.Services.GetRequiredService<PublicSnapshot>();
+// The database is set up on first use, not here: see Data/DatabaseStartup.cs.
+var database = app.Services.GetRequiredService<DatabaseStartup>();
 
 // One-off Azure setup commands (see Data/AzureSetupCommands.cs), run from an admin's computer.
 if (args.Length > 0 && AzureSetupCommands.Names.Contains(args[0]))
 {
+    await database.EnsureReadyAsync();
     return await AzureSetupCommands.RunAsync(args[0], app);
 }
 
 // The scheduled bot job in Azure: check every location once, refresh the public snapshot, exit.
 if (args.Contains("--run-bot"))
 {
+    await database.EnsureReadyAsync(app.Lifetime.ApplicationStopping);
     var finished = await app.Services.GetRequiredService<EventBot>().RunNowAsync("daily", app.Lifetime.ApplicationStopping);
     await snapshot.PublishAsync();
     return finished ? 0 : 1;
 }
 
-// The snapshot may be missing or older than the data (first start, a deploy): write it now.
-_ = Task.Run(() => snapshot.TryPublishAsync());
 
 if (app.Environment.IsDevelopment())
 {
@@ -198,6 +182,18 @@ app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Set the database up on the first request that needs it (not the contact form, not the health check), then
+// refresh the public snapshot once, since it may be missing or older than the data (first start, a deploy).
+app.Use(async (context, next) =>
+{
+    if (!database.IsReady && !DatabaseStartup.NeedsNoDatabase(context.Request.Path))
+    {
+        await database.EnsureReadyAsync(context.RequestAborted);
+        _ = Task.Run(() => snapshot.TryPublishAsync());
+    }
+    await next();
+});
 
 // After an admin changes anything, rewrite the public snapshot that visitors' browsers read.
 app.Use(async (context, next) =>

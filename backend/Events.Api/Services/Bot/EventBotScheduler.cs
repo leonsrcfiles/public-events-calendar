@@ -1,9 +1,10 @@
+using Events.Api.Data;
 using Microsoft.Extensions.Options;
 
 namespace Events.Api.Services.Bot;
 
 // Starts the event bot once a day at EventBot:DailyRunHour (Seattle time), when DailyEnabled is true.
-public class EventBotScheduler(EventBot bot, IOptionsMonitor<EventBotOptions> options, ILogger<EventBotScheduler> logger)
+public class EventBotScheduler(EventBot bot, DatabaseStartup database, IOptionsMonitor<EventBotOptions> options, ILogger<EventBotScheduler> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -25,6 +26,7 @@ public class EventBotScheduler(EventBot bot, IOptionsMonitor<EventBotOptions> op
 
             try
             {
+                await database.EnsureReadyAsync(stoppingToken);
                 if (await bot.StartAsync(null, "daily") is null)
                 {
                     logger.LogInformation("Event bot: daily check skipped because a check is already running.");
