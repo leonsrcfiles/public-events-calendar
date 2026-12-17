@@ -3,7 +3,7 @@
 #
 # Needs, per GitHub environment (Settings > Environments > prod), see docs/DEPLOY.md:
 #   variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID  (printed by infrastructure/scripts/bootstrap.ps1)
-#   secrets:   EMAIL_PASSWORD (Gmail app password),
+#   secrets:   EMAIL_PASSWORD (Gmail app password), INSTAGRAM_ACCESS_TOKEN (optional, Meta system user token),
 #              REGISTRY_USERNAME + REGISTRY_PASSWORD (only if the image package is private)
 name: Deploy
 
@@ -79,6 +79,7 @@ jobs:
         env:
           API_IMAGE: ${{ needs.image.outputs.image }}
           EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
         run: |

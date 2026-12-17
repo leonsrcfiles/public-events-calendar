@@ -40,6 +40,8 @@ export type BotRun = {
 
 export type BotStatus = {
   running: boolean;
+  /** Instagram is connected (EventBot:Instagram:AccessToken is set). */
+  instagramReady: boolean;
   dailyEnabled: boolean;
   dailyRunHour: number;
   pending: number;

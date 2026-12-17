@@ -51,6 +51,7 @@ builder.Services.AddHttpClient<WebPageReader>(c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; LeonsQueerCalendarBot/1.0)");
 });
 builder.Services.AddHttpClient(EventBot.ImageClient, c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient<InstagramClient>(c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<EventBot>();
 builder.Services.AddHostedService<EventBotScheduler>();
 

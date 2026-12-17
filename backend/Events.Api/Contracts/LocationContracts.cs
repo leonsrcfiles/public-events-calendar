@@ -4,9 +4,9 @@ using Events.Api.Models;
 
 namespace Events.Api.Contracts;
 
-public record LocationResponse(int Id, string Name, string Address, string Url, string EventsUrl)
+public record LocationResponse(int Id, string Name, string Address, string Url, string EventsUrl, string Instagram)
 {
-    public static LocationResponse From(Location l) => new(l.Id, l.Name, l.Address, l.Url, l.EventsUrl);
+    public static LocationResponse From(Location l) => new(l.Id, l.Name, l.Address, l.Url, l.EventsUrl, l.Instagram);
 }
 
 public class LocationRequest : IValidatableObject
@@ -25,6 +25,10 @@ public class LocationRequest : IValidatableObject
     [StringLength(EventLimits.UrlMax)]
     public string? EventsUrl { get; set; }
 
+    // Optional Instagram account the event bot reads ("ponyseattle", "@ponyseattle" or its profile link).
+    [StringLength(EventLimits.UrlMax)]
+    public string? Instagram { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (string.IsNullOrWhiteSpace(Name))
@@ -41,6 +45,11 @@ public class LocationRequest : IValidatableObject
         {
             yield return new ValidationResult("Events page must be a web address starting with http:// or https://.", [nameof(EventsUrl)]);
         }
+
+        if (Services.Bot.InstagramHandle.Normalize(Instagram) is null)
+        {
+            yield return new ValidationResult("Instagram must be an account name like ponyseattle (or its instagram.com link).", [nameof(Instagram)]);
+        }
     }
 
     public void ApplyTo(Location l)
@@ -49,6 +58,7 @@ public class LocationRequest : IValidatableObject
         l.Address = Address?.Trim() ?? string.Empty;
         l.Url = Url?.Trim() ?? string.Empty;
         l.EventsUrl = EventsUrl?.Trim() ?? string.Empty;
+        l.Instagram = Services.Bot.InstagramHandle.Normalize(Instagram) ?? string.Empty;
     }
 }
 

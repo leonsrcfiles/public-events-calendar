@@ -59,6 +59,10 @@ param emailUsername string
 @secure()
 param emailPassword string = ''
 
+@description('Meta access token for reading Instagram posts (system user token). Optional: empty turns Instagram off.')
+@secure()
+param instagramAccessToken string = ''
+
 @description('Most vCores the database may use (serverless). The free offer covers 100,000 vCore-seconds a month.')
 param sqlMaxVCores int = 1
 
@@ -267,6 +271,7 @@ resource containerEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
 
 var secrets = concat(
   empty(emailPassword) ? [] : [{ name: 'email-password', value: emailPassword }],
+  empty(instagramAccessToken) ? [] : [{ name: 'instagram-access-token', value: instagramAccessToken }],
   empty(registryPassword) ? [] : [{ name: 'registry-password', value: registryPassword }]
 )
 
@@ -296,7 +301,8 @@ var appSettings = concat(
     { name: 'Cors__AllowedOrigins__0', value: 'https://${site.properties.defaultHostname}' }
   ],
   map(range(0, length(customDomains)), i => { name: 'Cors__AllowedOrigins__${i + 1}', value: 'https://${customDomains[i]}' }),
-  empty(emailPassword) ? [] : [{ name: 'Email__Password', secretRef: 'email-password' }]
+  empty(emailPassword) ? [] : [{ name: 'Email__Password', secretRef: 'email-password' }],
+  empty(instagramAccessToken) ? [] : [{ name: 'EventBot__Instagram__AccessToken', secretRef: 'instagram-access-token' }]
 )
 
 resource api 'Microsoft.App/containerApps@2024-03-01' = {

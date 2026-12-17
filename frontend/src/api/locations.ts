@@ -10,9 +10,11 @@ export type Location = {
   url: string;
   /** A web page listing its upcoming events, read by the event bot, or ''. */
   eventsUrl: string;
+  /** Instagram account the event bot reads (lowercase, no @), or ''. Optional: older snapshots don't have it. */
+  instagram?: string;
 };
 
-export type LocationInput = { name: string; address: string; url: string; eventsUrl: string };
+export type LocationInput = { name: string; address: string; url: string; eventsUrl: string; instagram: string };
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
@@ -36,6 +38,16 @@ export const normalizeLocation = (name: string) => name.trim().split(/\s+/).filt
 /** Same place, ignoring case and spacing. */
 export const sameLocation = (a: string, b: string) =>
   normalizeLocation(a).toLowerCase() === normalizeLocation(b).toLowerCase();
+
+/** "@PonySeattle", "ponyseattle" or an instagram.com profile link → "ponyseattle"; '' when blank; null if not valid. */
+export function normalizeInstagram(value: string): string | null {
+  let s = value.trim();
+  if (!s) return '';
+  const link = s.match(/instagram\.com\/([^/?#\s]+)/i);
+  if (link) s = link[1];
+  s = s.replace(/^@/, '').toLowerCase();
+  return /^[a-z0-9._]{1,30}$/.test(s) && !['p', 'reel', 'reels', 'explore', 'stories'].includes(s) ? s : null;
+}
 
 /** Only http(s) links are shown or saved. */
 export const isWebUrl = (value: string) => /^https?:\/\/\S+$/i.test(value.trim());

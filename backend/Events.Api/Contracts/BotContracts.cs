@@ -60,6 +60,7 @@ public record BotRunResponse(
 
 public record BotStatusResponse(
     bool Running,
+    bool InstagramReady,
     bool DailyEnabled,
     int DailyRunHour,
     int Pending,

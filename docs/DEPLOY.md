@@ -59,6 +59,8 @@ optionally the [GitHub CLI](https://cli.github.com/). Run everything from the re
 
 4. **Add secrets** to the `prod` environment (Settings › Environments › prod › Environment secrets):
    - `EMAIL_PASSWORD`: the Gmail app password for the contact form.
+   - `INSTAGRAM_ACCESS_TOKEN`: optional, the Meta system user token the event bot reads Instagram posts with
+     (see docs/EVENT_BOT_SETUP.md, "Instagram").
 
 5. **Push to `main`.** The workflow builds the API image, deploys the infrastructure and uploads the site.
    GitHub publishes the image as a *private* package, which Azure can't pull, so the first deploy fails at the

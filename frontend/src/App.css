@@ -1509,14 +1509,14 @@ div.color-field {
 
 /* ───────────── Locations ───────────── */
 
-/* Location manager: name | address | link | event count | actions */
+/* Location manager: name | address | link | events page | Instagram | event count | actions */
 .event-modal.wide:has(.location-manager) {
-  max-width: 1180px;
+  max-width: 1320px;
 }
 
 .location-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 48px 128px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 0.9fr) 48px 128px;
   align-items: center;
   gap: 8px;
   padding: 6px 0;

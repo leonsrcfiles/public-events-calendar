@@ -122,7 +122,7 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     }
   }
 
-  const checkable = locations.filter((l) => l.eventsUrl);
+  const checkable = locations.filter((l) => l.eventsUrl || l.instagram);
   const run = status?.lastRun;
   let statusText = 'The bot hasn’t checked yet.';
   if (status?.running && run) {
@@ -136,16 +136,20 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     <div className="category-manager review-queue event-form">
       <h2>To review</h2>
       <p className="manager-hint">
-        Events the bot found on your locations’ events pages. Nothing goes on the calendar until you add it.
+        Events the bot found on your locations’ events pages and Instagram posts. Nothing goes on the calendar until
+        you add it.
       </p>
 
-      <h3>Events pages</h3>
+      <h3>Events pages and Instagram</h3>
+      {status && !status.instagramReady && locations.some((l) => l.instagram) && (
+        <p className="manager-hint">Instagram isn’t connected yet, so checks skip Instagram accounts.</p>
+      )}
       <div className="bot-bar">
         <span className="bot-status">
           {statusText} {schedule}
         </span>
         <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Which locations to check">
-          <option value="">All events pages</option>
+          <option value="">All events pages and Instagram</option>
           {checkable.map((l) => (
             <option key={l.id} value={l.id}>
               {l.name}
@@ -249,7 +253,7 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
                   )}
                   {s.sourceUrl ? (
                     <a className="location-link-out" href={s.sourceUrl} target="_blank" rel="noopener noreferrer">
-                      View the event ↗
+                      {/instagram\.com\//i.test(s.sourceUrl) ? 'View the post ↗' : 'View the event ↗'}
                     </a>
                   ) : (
                     <span className="suggestion-source">No link to the event</span>

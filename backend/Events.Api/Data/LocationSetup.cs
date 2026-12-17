@@ -45,6 +45,7 @@ public static class LocationSetup
                 Name = d.Name,
                 Url = d.Url,
                 EventsUrl = DefaultEventsPages.GetValueOrDefault(d.Name, string.Empty),
+                Instagram = Services.Bot.InstagramHandle.FromProfileLink(d.Url),
             }));
             db.SaveChanges();
         }

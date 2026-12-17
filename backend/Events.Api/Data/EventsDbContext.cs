@@ -45,6 +45,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         location.Property(l => l.Address).HasMaxLength(EventLimits.LocationMax);
         location.Property(l => l.Url).HasMaxLength(EventLimits.UrlMax);
         location.Property(l => l.EventsUrl).HasMaxLength(EventLimits.UrlMax);
+        location.Property(l => l.Instagram).HasMaxLength(Services.Bot.InstagramHandle.MaxLength);
 
         // Event bot (see Services/Bot). Older SQLite files get these tables from BotSetup.
         var suggestion = modelBuilder.Entity<EventSuggestion>();

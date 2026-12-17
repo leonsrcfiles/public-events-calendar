@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { CalendarEvent } from '../api/events';
-import { isWebUrl, locationsApi, normalizeLocation, sameLocation, type Location } from '../api/locations';
+import { isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
 
 type Props = {
   locations: Location[];
@@ -11,10 +11,10 @@ type Props = {
   onClose: () => void;
 };
 
-type Draft = { name: string; address: string; url: string; eventsUrl: string };
+type Draft = { name: string; address: string; url: string; eventsUrl: string; instagram: string };
 
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
-const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '' };
+const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '', instagram: '' };
 
 export function LocationManager({ locations, events, getAccessToken, onChanged, onClose }: Props) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
@@ -59,14 +59,15 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
   }
 
   const draftFor = (l: Location): Draft =>
-    drafts[l.id] ?? { name: l.name, address: l.address, url: l.url, eventsUrl: l.eventsUrl };
+    drafts[l.id] ?? { name: l.name, address: l.address, url: l.url, eventsUrl: l.eventsUrl, instagram: l.instagram ?? '' };
   const isDirty = (l: Location) => {
     const d = draftFor(l);
     return (
       normalizeLocation(d.name) !== l.name ||
       d.address.trim() !== l.address ||
       d.url.trim() !== l.url ||
-      d.eventsUrl.trim() !== l.eventsUrl
+      d.eventsUrl.trim() !== l.eventsUrl ||
+      (normalizeInstagram(d.instagram) ?? d.instagram) !== (l.instagram ?? '')
     );
   };
   const setDraft = (l: Location, patch: Partial<Draft>) =>
@@ -84,8 +85,9 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
     if (d.url.trim() && !isWebUrl(d.url)) return 'Links must start with http:// or https://.';
     if (d.eventsUrl.trim() && !isWebUrl(d.eventsUrl)) return 'Events pages must start with http:// or https://.';
     if (/instagram\.com/i.test(d.eventsUrl)) {
-      return 'Instagram can’t be read automatically. Use a website or ticket page instead.';
+      return 'Put Instagram accounts in the Instagram box, not as an events page.';
     }
+    if (normalizeInstagram(d.instagram) === null) return 'Instagram must be an account name like ponyseattle.';
     return null;
   }
 
@@ -107,7 +109,13 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       return;
     }
 
-    const input = { name, address: draft.address.trim(), url: draft.url.trim(), eventsUrl: draft.eventsUrl.trim() };
+    const input = {
+      name,
+      address: draft.address.trim(),
+      url: draft.url.trim(),
+      eventsUrl: draft.eventsUrl.trim(),
+      instagram: normalizeInstagram(draft.instagram) ?? '',
+    };
     if (await run((t) => locationsApi.update(l.id, input, t))) clearDraft(l.id);
   }
 
@@ -130,6 +138,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       address: newLocation.address.trim(),
       url: newLocation.url.trim(),
       eventsUrl: newLocation.eventsUrl.trim(),
+      instagram: normalizeInstagram(newLocation.instagram) ?? '',
     };
     if (await run((t) => locationsApi.create(input, t))) setNewLocation(EMPTY);
   }
@@ -148,8 +157,9 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       <h2>Locations</h2>
       <p className="manager-hint">
         Events pick their location from this list. The link is shown to visitors (Instagram, website…). The events
-        page is a web page listing upcoming events, which the event bot checks every day. Renaming a location
-        renames it on its events too.
+        page is a web page listing upcoming events, and Instagram is an account whose recent posts the bot reads
+        (business or creator accounts that aren’t age-restricted). The bot checks both when you press Check now.
+        Renaming a location renames it on its events too.
       </p>
 
       <div className="location-row location-head" aria-hidden="true">
@@ -157,6 +167,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
         <span>Address (optional)</span>
         <span>Link (optional)</span>
         <span>Events page (bot)</span>
+        <span>Instagram (bot)</span>
         <span className="row-count">Events</span>
         <span />
       </div>
@@ -219,6 +230,27 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
                   </a>
                 )}
               </span>
+              <span className="location-link">
+                <input
+                  value={draft.instagram}
+                  onChange={(e) => setDraft(l, { instagram: e.target.value })}
+                  onKeyDown={onEnter}
+                  maxLength={100}
+                  placeholder="account"
+                  aria-label={`${l.name} Instagram account`}
+                />
+                {l.instagram && (
+                  <a
+                    href={`https://www.instagram.com/${l.instagram}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open on Instagram"
+                    aria-label={`Open ${l.name} on Instagram`}
+                  >
+                    ↗
+                  </a>
+                )}
+              </span>
               <span className="row-count">{countFor(l.name)}</span>
               <span className="location-actions">
                 {dirty ? (
@@ -274,6 +306,15 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
             aria-label="New location events page"
           />
         </span>
+        <span className="location-link">
+          <input
+            value={newLocation.instagram}
+            onChange={(e) => setNewLocation((d) => ({ ...d, instagram: e.target.value }))}
+            placeholder="account"
+            maxLength={100}
+            aria-label="New location Instagram account"
+          />
+        </span>
         <span className="row-count" />
         <span className="location-actions">
           <button type="submit" className="row-button" disabled={busy || !normalizeLocation(newLocation.name)}>
@@ -296,7 +337,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
               <button
                 type="button"
                 className="row-button"
-                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '' }, t))}
+                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '', instagram: '' }, t))}
                 disabled={busy}
               >
                 Add to list

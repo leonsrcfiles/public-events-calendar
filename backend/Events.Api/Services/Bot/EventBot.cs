@@ -10,7 +10,9 @@ namespace Events.Api.Services.Bot;
 // Squarespace events lists (like Kremwerk's), pages listing regular nights in sentences (like Pony's), pages with
 // schema.org event data (like Massive's) and pages linking to Partiful events (like The Eagle's) are read straight
 // from the HTML, as are EventsCalendar.co feeds. Other pages are reported as unreadable: the bot uses no AI.
-// One run at a time; runs happen in the background. (Instagram isn't read: most venue accounts are age-restricted.)
+// Locations with an Instagram account also get their recent posts read (Business Discovery API), each caption by
+// plain rules (CaptionReader).
+// One run at a time; runs happen in the background.
 public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<EventBot> logger)
 {
     public const string ImageClient = "event-bot-images";
@@ -98,6 +100,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         var db = sp.GetRequiredService<EventsDbContext>();
         var images = sp.GetRequiredService<EventImages>();
         var web = sp.GetRequiredService<WebPageReader>();
+        var instagram = sp.GetRequiredService<InstagramClient>();
         var imageHttp = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ImageClient);
         var options = sp.GetRequiredService<IOptionsMonitor<EventBotOptions>>().CurrentValue;
         var run = await db.BotRuns.FirstAsync(r => r.Id == runId, ct);
@@ -137,26 +140,52 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 Note($"Dismissed {Plural(covered.Count, "waiting event")} already on the calendar as repeating events.");
             }
             var locations = builder.Locations
-                .Where(l => l.EventsUrl != "" && (locationId == null || l.Id == locationId))
+                .Where(l => (l.EventsUrl != "" || l.Instagram != "") && (locationId == null || l.Id == locationId))
                 .ToList();
             if (locations.Count == 0)
             {
                 Note(locationId is null
-                    ? "No location has an events page yet. Add one under Locations."
-                    : "This location has no events page. Add one under Locations.");
+                    ? "No location has an events page or Instagram account yet. Add one under Locations."
+                    : "This location has no events page or Instagram account. Add one under Locations.");
+            }
+
+            var instagramOff = false;
+            if (!instagram.IsConfigured && locations.Any(l => l.Instagram != ""))
+            {
+                Note("Instagram isn't connected yet (see docs/EVENT_BOT_SETUP.md), so Instagram accounts were skipped.");
+                instagramOff = true;
             }
 
             foreach (var location in locations)
             {
+                if (location.EventsUrl != "")
+                {
+                    await CheckAsync(location.Name, () => CheckLocationAsync(location));
+                }
+                if (location.Instagram != "" && !instagramOff)
+                {
+                    await CheckAsync($"{location.Name} (Instagram @{location.Instagram})", () => CheckInstagramAsync(location));
+                }
+            }
+
+            // One source of one location: its line in the log, saved before the next.
+            async Task CheckAsync(string label, Func<Task<string>> check)
+            {
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    Note($"{location.Name}: {await CheckLocationAsync(location)}");
+                    Note($"{label}: {await check()}");
                     foreach (var note in builder.TakeSeriesNotes()) Note($"  {note}");
+                }
+                catch (InstagramException ex) when (ex.StopRun && !ct.IsCancellationRequested)
+                {
+                    Note($"{label}: {ex.Message} Stopped reading Instagram for this check.");
+                    run.Errors++;
+                    instagramOff = true;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
-                    Note($"{location.Name}: {Describe(ex)}");
+                    Note($"{label}: {Describe(ex)}");
                     run.Errors++;
                 }
                 await db.SaveChangesAsync(ct);
@@ -165,6 +194,39 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 {
                     await ImageCleanup.DeleteIfUnusedAsync(db, images, image, logger, ct);
                 }
+            }
+
+            // The account's recent posts: each caption is read with plain rules (CaptionReader). Posts that don't
+            // announce a date, a regular night or "tonight"/a weekday give nothing.
+            async Task<string> CheckInstagramAsync(Location location)
+            {
+                var posts = await instagram.RecentPostsAsync(location.Instagram, ct);
+                int withDates = 0, added = 0, duplicates = 0, outOfRange = 0, merged = 0;
+                foreach (var post in posts)
+                {
+                    var found = CaptionReader.Read(post.Caption, post.Posted, post.ImageUrl);
+                    if (found.Count == 0) continue;
+                    withDates++;
+                    var result = await builder.AddAsync(found, [], location, post.Permalink, SuggestionBuilder.InstagramSourceKey, ct,
+                        (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                    added += result.Added.Count;
+                    duplicates += result.Duplicates;
+                    outOfRange += result.OutOfRange;
+                    merged += result.Merged;
+                }
+                run.PostsRead += posts.Count;
+                run.EventsFound += added;
+
+                var parts = new List<string>
+                {
+                    $"{Plural(posts.Count, "recent post")} read",
+                    $"{withDates} with a date",
+                    $"{added} new",
+                };
+                if (duplicates > 0) parts.Add($"{duplicates} already known");
+                if (outOfRange > 0) parts.Add($"{outOfRange} past or too far ahead");
+                if (merged > 0) parts.Add($"{Plural(merged, "more date")} folded into repeating events");
+                return string.Join(", ", parts) + ".";
             }
 
             async Task<string> CheckEventsCalendarAsync(Location location, string projectId)
@@ -389,7 +451,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 
     private static string Describe(Exception ex) => ex switch
     {
-        BotSourceException => ex.Message,
+        BotSourceException or InstagramException => ex.Message,
         HttpRequestException => $"Couldn't open the events page ({ex.Message}).",
         TaskCanceledException => "The events page took too long to answer.",
         _ => $"Something went wrong ({ex.GetType().Name}: {ex.Message}).",

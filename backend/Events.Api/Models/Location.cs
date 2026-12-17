@@ -15,6 +15,10 @@ public class Location
     public string Url { get; set; } = string.Empty;
 
     // A web page listing its upcoming events (its website's calendar, a ticket page...), or empty.
-    // The event bot reads this page. Instagram can't be read automatically: use "Paste a post" instead.
+    // The event bot reads this page.
     public string EventsUrl { get; set; } = string.Empty;
+
+    // Its Instagram account name (lowercase, no "@"), or empty. The event bot reads its recent posts through
+    // Instagram's Business Discovery API (only business/creator accounts that aren't age-restricted).
+    public string Instagram { get; set; } = string.Empty;
 }

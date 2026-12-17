@@ -3,8 +3,8 @@
 The admin bar's **To review** button opens the place where found events wait for you. Nothing goes on the
 public calendar until you press **Review & add**, and you can edit anything first. **Dismiss** hides a find for good.
 
-The bot reads them from your locations' events pages. It has no AI: it only reads the kinds of pages it has a
-reader for (below), and costs nothing to run.
+The bot reads them from your locations' events pages and Instagram accounts. It has no AI: it only reads the kinds
+of pages it has a reader for (below) and captions by simple rules, and costs nothing to run.
 
 1. **Events pages.** Each location can have an *Events page* (Admin → Locations): a web page that
    lists its upcoming events, like its website's calendar or a ticket page. The bot checks these when you press
@@ -27,7 +27,12 @@ reader for (below), and costs nothing to run.
    - **Any other page** shows a note in the check details: "The bot can't read this kind of events page yet." Add
      its events by hand, or ask for a reader for that site (each new reader is a small code change).
 
-Instagram isn't read: most venue accounts are age-restricted. Add those venues' events by hand.
+2. **Instagram.** Each location can also have an *Instagram* account (Admin → Locations). The bot reads its
+   recent posts (the last 25, up to 60 days old) and turns captions that announce a date into suggestions, with
+   the post's picture as the flyer and "View the post ↗" in To review. There's no AI: it reads captions by simple
+   rules (see "How captions are read" below), so always check the date and time. Only business or creator accounts
+   that **aren't age-restricted** can be read: Meta returns nothing for the others, and the check details say so.
+   Needs the one-time setup in "Instagram" below.
 
 An end more than a day after the start is usually a typo on the venue's site, so it's left off, with a note in
 To review saying what the site said. Both skip events that are already on the calendar or waiting for review (same day, similar title). An event you
@@ -46,6 +51,49 @@ When the bot finds an event, it looks for those words in the event's title and d
 - With no keyword match, the category is left blank.
 - Added keywords after events were found? The next check (or **Check now**) gives waiting events that have no
   category one from the keywords.
+
+## How captions are read
+
+- **Dates written out** ("Fri Dec 19", "December 19th", "19 Dec", "12/19", "1/24/27"): one event per date (up to 8).
+  A date with no year is the next one coming. Prices like "$10/15" and times like "9.30pm" aren't dates.
+- With no date, **a regular night** ("every Thursday", "1st & 3rd Fridays"): one repeating event.
+- With no date, **"tonight"**, **"tomorrow"** or **one weekday** ("this Saturday"): counted from the day it was posted.
+- **Time**: the first time or range ("9pm", "10pm-2am", "11.30am"); none → 9 PM, marked "Time not stated".
+- **Title**: the first line that isn't only a date, time or hashtags, without the date and time words, up to its
+  first sentence. **Description**: the caption without its trailing hashtags.
+- Posts with none of these (photos, recaps…) are skipped. Past dates are skipped. The same event found again
+  (same day, similar title) isn't suggested twice, including when the venue's own events page lists it too.
+
+## Instagram (one-time setup)
+
+Meta only lets an app read other accounts' posts through **your own** Instagram professional account, linked to
+a Facebook Page, with an access token. All free. Do these once:
+
+1. **Instagram professional account for the calendar.** In the Instagram app: Settings → *Account type and tools*
+   → *Switch to professional account* (Creator or Business). Any account you own works.
+2. **Facebook Page** for the calendar (facebook.com → Pages → Create), then link the Instagram account to it
+   (Page settings → *Linked accounts* → Instagram, or Instagram's *Accounts Center*).
+3. **Business portfolio** at https://business.facebook.com (create one if you don't have it) that owns the Page
+   and the Instagram account (Settings → *Accounts* → Pages / Instagram accounts → Add).
+4. **App** at https://developers.facebook.com → *My Apps* → *Create app*. Pick the *Business* type (or the
+   "Other" use case, then Business) and connect it to the business portfolio. In the app, add the **Instagram**
+   product and choose *API setup with Facebook login*. The app can stay in Development mode: only you use it.
+5. **System user and token** (a token that never expires). In Business settings → *Users* → *System users* → *Add*
+   (an admin system user). *Assign assets*: the app (full control), the Page and the Instagram account. Then
+   *Generate new token*: pick the app, expiry **Never**, and these permissions: `instagram_basic`,
+   `instagram_manage_insights`, `pages_read_engagement`, `pages_show_list` (and `business_management` if offered).
+   Copy the token. Don't paste it in chats or files in the repo.
+6. **Give the token to the calendar.**
+   - Azure: GitHub repo → Settings → Environments → **prod** → add the secret `INSTAGRAM_ACCESS_TOKEN`, then
+     Actions → Deploy → *Run workflow*.
+   - Locally: `dotnet user-secrets set "EventBot:Instagram:AccessToken" "<token>" --project backend/Events.Api`
+7. **Fill in accounts** under Locations → *Instagram (bot)*. Locations whose link was an Instagram profile were
+   filled in from it automatically. Press **Check now**: each account gets a line in the check details, e.g.
+   "PONY (Instagram @ponyseattle): 25 recent posts read, 4 with a date, 3 new", or a note that it couldn't be read
+   (age-restricted, personal account…). Clear the box for accounts that can't be read.
+
+If the token stops working (revoked, password change…), checks say "The Instagram token was refused": make a new one
+(step 5) and replace the secret.
 
 ## Starting events pages
 
@@ -68,6 +116,9 @@ events by hand. If a page loads its events with JavaScript, the bot may see no e
 |---|---|---|
 | `DailyEnabled` | `false` | Check every events page once a day. Off since Dec 16, 2026: the bot runs only from "Check now". |
 | `DailyRunHour` | `7` | Hour of the daily check, Seattle time. |
+| `Instagram:AccessToken` | (empty) | Meta token; empty = Instagram off. Secret. |
+| `Instagram:PostsPerAccount` | `25` | Recent posts read per account each check. |
+| `Instagram:MaxPostAgeDays` | `60` | Older posts are skipped. |
 | `MaxDaysAhead` | `90` | Events further ahead are skipped (about 3 months). Waiting suggestions further ahead expire and are found again once in range. |
 
 In Azure the API sleeps when idle, so a daily check there would use the bot job (`caj-lqc-prod-bot`, now started by
@@ -83,6 +134,12 @@ hand only) rather than `DailyEnabled`.
   (up to 40, 300 ms apart) and reads `__NEXT_DATA__` (SourceKey `partiful`, link = the Partiful page). An EventsCalendar.co widget is read from its feed (`EventsCalendarFeed`). Otherwise the check reports
   that the page can't be read. `SuggestionBuilder` saves new events as `EventSuggestions`.
 - Claude (AI) reading of other pages and "Paste a post" were removed on Dec 16, 2026.
+- Instagram: `InstagramClient` calls Business Discovery (`GET /{own-ig-id}?fields=business_discovery.username(x){media…}`,
+  Graph API `EventBot:Instagram:ApiVersion`, default v25.0) with `EventBot:Instagram:AccessToken`; the own account id
+  comes from `me/accounts` unless `EventBot:Instagram:UserId` is set. `CaptionReader` turns captions into events
+  (SourceKey `instagram`, SourceUrl = the post, no event link, so duplicates go by title and date). Token/permission
+  errors stop Instagram for that check; other errors are per account. `Locations.Instagram` is added to older
+  databases (SQLite and Azure SQL) by `Data/InstagramColumnSetup.cs`, filled from Instagram profile links.
 - `Services/Bot/EventBotScheduler.cs` starts the daily check.
 - Tables: `EventSuggestions` (Pending / Approved / Dismissed / Expired), `ProcessedPosts` (no longer used; kept from the AI reader),
   `BotRuns` (history shown in To review). Pending suggestions whose date has passed become Expired at the next check.

@@ -17,6 +17,7 @@ namespace Events.Api.Controllers;
 public class BotController(
     EventsDbContext db,
     EventBot bot,
+    InstagramClient instagram,
     IOptionsMonitor<EventBotOptions> options) : ControllerBase
 {
     [HttpGet("status")]
@@ -27,6 +28,7 @@ public class BotController(
         var o = options.CurrentValue;
         return new BotStatusResponse(
             bot.IsRunning,
+            instagram.IsConfigured,
             o.DailyEnabled,
             o.DailyRunHour,
             pending,

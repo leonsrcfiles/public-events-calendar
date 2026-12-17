@@ -98,6 +98,10 @@ public class SuggestionBuilder
     /// <summary>SourceKey of suggestions read from an EventsCalendar.co widget's feed (EventsCalendarFeed, e.g. Asylum's), where SourceUrl is the date's Eventbrite page.</summary>
     public const string EventsCalendarSourceKey = "events-calendar";
 
+    /// <summary>SourceKey of suggestions read from an Instagram post's caption (CaptionReader); SourceUrl is the post.
+    /// Not an own-page source: one post can announce several events, so duplicates go by title and date.</summary>
+    public const string InstagramSourceKey = "instagram";
+
     /// <summary>
     /// Sources whose SourceUrl is the event's own page (or ticket page), so the link alone tells events apart.
     /// An event from such a source that had no link of its own is saved with "-nolink" added to the key instead,

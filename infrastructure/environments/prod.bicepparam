@@ -28,5 +28,6 @@ param emailUsername = 'seattlequeercalendar@gmail.com'
 // Set by the deploy workflow (from GitHub secrets / the image it built). Never put secrets in this file.
 param apiImage = readEnvironmentVariable('API_IMAGE', 'mcr.microsoft.com/k8se/quickstart:latest')
 param emailPassword = readEnvironmentVariable('EMAIL_PASSWORD', '')
+param instagramAccessToken = readEnvironmentVariable('INSTAGRAM_ACCESS_TOKEN', '')
 param registryUsername = readEnvironmentVariable('REGISTRY_USERNAME', '')
 param registryPassword = readEnvironmentVariable('REGISTRY_PASSWORD', '')
