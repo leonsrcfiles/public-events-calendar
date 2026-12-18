@@ -16,7 +16,7 @@ import { isWebUrl, locationsApi, sameLocation, type Location } from './api/locat
 import { categoriesOf, categoryBackground, normalizeCategory, readableTextColor, type CategoryColors } from './categories';
 import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
-import { EventForm } from './components/EventForm';
+import { EventForm, type DayEvent } from './components/EventForm';
 import { LocationManager } from './components/LocationManager';
 import { ReviewQueue } from './components/ReviewQueue';
 import { Hero } from './components/Hero';
@@ -169,6 +169,20 @@ function App() {
   const categoryByName = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories]);
   const eventColors = (event: CalendarEvent): CategoryColors =>
     categoryByName.get(normalizeCategory(event.category)) ?? { color: event.color };
+
+  // The calendar's events on one date (repeating ones included), for the list beside the event form.
+  const eventsOn = (date: string): DayEvent[] =>
+    expand(events, date, date)
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .map((e) => ({
+        key: e.key,
+        id: e.id,
+        title: e.title,
+        start: e.start,
+        end: e.end,
+        location: e.location ?? '',
+        fill: categoryBackground(eventColors(e)),
+      }));
 
   // FullCalendar only takes a solid event color, so gradients are layered on with one class per category.
   const gradientCss = useMemo(
@@ -831,6 +845,8 @@ function App() {
               categories={categories}
               locations={locations}
               getAccessToken={admin.getAccessToken}
+              eventsOn={eventsOn}
+              excludeId={form.event?.id ?? form.detach?.series.id}
               onSave={handleSave}
               onCancel={() => {
                 if (form.suggestion) setReviewing(true);

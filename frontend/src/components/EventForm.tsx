@@ -31,6 +31,19 @@ import {
   type RepeatRule,
 } from '../recurrence';
 
+/** An event already on the calendar, as listed beside the form for the start date. */
+export type DayEvent = {
+  key: string;
+  /** The stored event's id (a repeating event's dates share it). */
+  id: string;
+  title: string;
+  start: string;
+  end?: string | null;
+  location: string;
+  /** CSS background of its category fill (a color or a gradient). */
+  fill: string;
+};
+
 type Props = {
   /** Existing event to edit, or null to create a new one. */
   event: CalendarEvent | null;
@@ -50,9 +63,20 @@ type Props = {
   allowRepeat?: boolean;
   /** Save button text instead of "Save changes" / "Add event". */
   submitLabel?: string;
+  /** Events already on the calendar on a date (YYYY-MM-DD), listed beside the form for its start date. */
+  eventsOn?: (date: string) => DayEvent[];
+  /** The stored event being edited (left out of that list). */
+  excludeId?: string;
   onSave: (data: EventInputData) => Promise<void>;
   onCancel: () => void;
 };
+
+// "2026-12-19T21:30:00" → "9:30 PM"
+function timeOf(value: string) {
+  const h = Number(value.slice(11, 13));
+  const m = value.slice(14, 16);
+  return `${h % 12 || 12}${m === '00' ? '' : `:${m}`} ${h < 12 ? 'AM' : 'PM'}`;
+}
 
 // API times look like 2026-12-09T10:00:00; <input type="datetime-local"> wants 2026-12-09T10:00
 const toInputValue = (value: string | null | undefined) => (value ? value.slice(0, 16) : '');
@@ -90,6 +114,8 @@ export function EventForm({
   getAccessToken,
   allowRepeat = true,
   submitLabel,
+  eventsOn,
+  excludeId,
   onSave,
   onCancel,
 }: Props) {
@@ -335,9 +361,12 @@ export function EventForm({
     }
   }
 
+  // What's already on the calendar on the start date, so a clash or a duplicate shows while editing.
+  const sameDay = eventsOn && startDate ? eventsOn(startDate).filter((e) => e.id !== excludeId) : [];
+
   return (
     <form
-      className={`event-form ${image ? `has-image image-${shape}` : 'no-image'}`}
+      className={`event-form ${image ? `has-image image-${shape}` : 'no-image'}${eventsOn ? ' with-day' : ''}`}
       onSubmit={handleSubmit}
       onPaste={handlePaste}
     >
@@ -690,6 +719,43 @@ export function EventForm({
             </span>
           </div>
         </div>
+
+        {eventsOn && (
+          <aside className="event-form-col event-form-day-col" aria-live="polite">
+            <span className="field-label">
+              {startDate ? `Already on ${formatDay(startDate)}` : 'Already on this day'}
+            </span>
+            {!startDate ? (
+              <p className="day-empty">Pick a start date to see what’s on.</p>
+            ) : sameDay.length === 0 ? (
+              <p className="day-empty">Nothing else on the calendar.</p>
+            ) : (
+              <ul className="day-events">
+                {sameDay.map((e) => {
+                  const samePlace = !!location && !!e.location && sameLocation(e.location, location);
+                  return (
+                    <li key={e.key} className={samePlace ? 'same-place' : undefined}>
+                      <span className="event-dot" style={{ background: e.fill }} aria-hidden="true" />
+                      <span className="day-event-text">
+                        <span className="day-event-time">
+                          {timeOf(e.start)}
+                          {e.end && e.end.slice(0, 10) === e.start.slice(0, 10) ? `–${timeOf(e.end)}` : ''}
+                        </span>
+                        <strong>{e.title}</strong>
+                        {e.location && (
+                          <span className="day-event-place">
+                            {e.location}
+                            {samePlace && <span className="same-place-tag">Same place</span>}
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </aside>
+        )}
       </div>
 
       {error && <p className="form-error">{error}</p>}

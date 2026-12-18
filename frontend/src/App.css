@@ -2049,6 +2049,34 @@ div.color-field {
     align-items: start;
   }
 
+  /* With the "Already on this day" list as a fourth column, the window grows by its width. */
+  .event-form.with-day .event-form-columns {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, min(var(--image-col), 34%)) 230px;
+  }
+
+  .event-modal.wide:has(.event-form.with-day) {
+    max-width: 1440px;
+  }
+
+  .event-modal.wide:has(.event-form.with-day.image-tall) {
+    max-width: 1600px;
+  }
+
+  .event-modal.wide:has(.event-form.with-day.image-square) {
+    max-width: 1640px;
+  }
+
+  .event-modal.wide:has(.event-form.with-day.image-wide) {
+    max-width: 1780px;
+  }
+
+  .event-form-day-col {
+    border-left: 1px solid var(--line);
+    padding-left: 18px;
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+
   .event-form-col {
     min-width: 0;
   }
@@ -2145,4 +2173,75 @@ div.color-field {
 
 .dismiss-all-confirm span {
   flex: 1 1 260px;
+}
+
+/* "Already on this day": the calendar's events on the form's start date */
+.event-form-day-col .field-label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.day-empty {
+  margin: 0;
+  color: var(--ash);
+  font-size: 13px;
+}
+
+.day-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.day-events li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.day-events li.same-place {
+  border-color: var(--white);
+}
+
+.day-events .event-dot {
+  flex: none;
+  margin-top: 4px;
+}
+
+.day-event-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.day-event-time,
+.day-event-place {
+  color: var(--smoke);
+  font-size: 12px;
+}
+
+.same-place-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--white);
+  color: var(--white);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+@media (max-width: 999px) {
+  .event-form-day-col {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
 }
