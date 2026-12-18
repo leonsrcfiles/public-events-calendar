@@ -34,6 +34,10 @@ public static partial class InstagramHandle
             ? Normalize(url) ?? string.Empty
             : string.Empty;
 
+    /// <summary>True for any instagram.com address (a post, a reel, a profile).</summary>
+    public static bool IsInstagramUrl(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) && IsInstagramHost(uri.Host);
+
     private static bool IsInstagramHost(string host) =>
         host.Equals("instagram.com", StringComparison.OrdinalIgnoreCase)
         || host.EndsWith(".instagram.com", StringComparison.OrdinalIgnoreCase);

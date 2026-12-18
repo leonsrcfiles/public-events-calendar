@@ -17,6 +17,14 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 {
     public const string ImageClient = "event-bot-images";
 
+    /// <summary>A post with no date in its caption is suggested only while this recent (older ones are long over).</summary>
+    public const int MaxUndatedPostAgeDays = 14;
+
+    /// <summary>Waiting suggestions from undated posts expire after this many days (their date is only a placeholder).</summary>
+    public const int UndatedSuggestionDays = 30;
+
+    private static string InstagramPostKey(string postId) => $"ig:{postId}";
+
     private readonly SemaphoreSlim gate = new(1, 1);
 
     public bool IsRunning => gate.CurrentCount == 0;
@@ -196,33 +204,76 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 }
             }
 
-            // The account's recent posts: each caption is read with plain rules (CaptionReader). Posts that don't
-            // announce a date, a regular night or "tonight"/a weekday give nothing.
+            // The account's recent posts, each read once (remembered in ProcessedPosts as "ig:<post id>"). A caption that
+            // names dates, a regular night or "tonight"/a weekday gives those events (CaptionReader); a recent post
+            // with no date still comes in, dated today as a placeholder, for the admin to date from the flyer.
             async Task<string> CheckInstagramAsync(Location location)
             {
                 var posts = await instagram.RecentPostsAsync(location.Instagram, ct);
-                int withDates = 0, added = 0, duplicates = 0, outOfRange = 0, merged = 0;
+                var keys = posts.Select(p => InstagramPostKey(p.Id)).ToList();
+                var seen = (await db.ProcessedPosts.Where(p => keys.Contains(p.Key)).ToListAsync(ct))
+                    .ToDictionary(p => p.Key);
+                var undatedSince = Seattle.Now.AddDays(-MaxUndatedPostAgeDays);
+                int fresh = 0, withDates = 0, undated = 0, added = 0, duplicates = 0, outOfRange = 0, merged = 0;
+
                 foreach (var post in posts)
                 {
+                    var key = InstagramPostKey(post.Id);
+                    if (seen.ContainsKey(key) && !includeDismissed) continue;
+                    fresh++;
+
                     var found = CaptionReader.Read(post.Caption, post.Posted, post.ImageUrl);
-                    if (found.Count == 0) continue;
-                    withDates++;
-                    var result = await builder.AddAsync(found, [], location, post.Permalink, SuggestionBuilder.InstagramSourceKey, ct,
-                        (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                    var sourceKey = SuggestionBuilder.InstagramSourceKey;
+                    if (found.Count > 0)
+                    {
+                        withDates++;
+                    }
+                    else if (post.Posted >= undatedSince)
+                    {
+                        found = [CaptionReader.Undated(post.Caption, builder.Today, post.ImageUrl, location.Instagram)];
+                        sourceKey = SuggestionBuilder.InstagramNoDateSourceKey;
+                        undated++;
+                    }
+
+                    var result = found.Count == 0
+                        ? new AddResult([], 0, 0)
+                        : await builder.AddAsync(found, [], location, post.Permalink, sourceKey, ct,
+                            (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                     added += result.Added.Count;
                     duplicates += result.Duplicates;
                     outOfRange += result.OutOfRange;
                     merged += result.Merged;
+
+                    if (seen.TryGetValue(key, out var before))
+                    {
+                        before.EventsFound = result.Added.Count;
+                        before.ProcessedUtc = DateTime.UtcNow;
+                    }
+                    else
+                    {
+                        db.ProcessedPosts.Add(new ProcessedPost
+                        {
+                            Key = key,
+                            LocationId = location.Id,
+                            EventsFound = result.Added.Count,
+                            ProcessedUtc = DateTime.UtcNow,
+                        });
+                    }
                 }
-                run.PostsRead += posts.Count;
+                run.PostsRead += fresh;
                 run.EventsFound += added;
 
                 var parts = new List<string>
                 {
-                    $"{Plural(posts.Count, "recent post")} read",
-                    $"{withDates} with a date",
-                    $"{added} new",
+                    $"{Plural(posts.Count, "recent post")}",
+                    fresh == posts.Count ? "all new to the bot" : $"{fresh} new to the bot",
                 };
+                if (fresh > 0)
+                {
+                    parts.Add($"{withDates} with a date in the caption");
+                    if (undated > 0) parts.Add($"{undated} without (added with a placeholder date)");
+                    parts.Add($"{Plural(added, "event")} added");
+                }
                 if (duplicates > 0) parts.Add($"{duplicates} already known");
                 if (outOfRange > 0) parts.Add($"{outOfRange} past or too far ahead");
                 if (merged > 0) parts.Add($"{Plural(merged, "more date")} folded into repeating events");
@@ -419,9 +470,13 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
     {
         var cutoff = today.ToDateTime(TimeOnly.MinValue);
         var tooFar = today.AddDays(maxDaysAhead + 1).ToDateTime(TimeOnly.MinValue);
+        // Undated Instagram posts have a placeholder date, so they wait until reviewed, up to UndatedSuggestionDays.
+        var undatedCutoff = DateTime.UtcNow.AddDays(-UndatedSuggestionDays);
         var candidates = await db.EventSuggestions
             .Where(s => s.Status == SuggestionStatus.Pending
-                        && ((s.End ?? s.Start) < cutoff || (s.Recurrence == "" && s.Start >= tooFar)))
+                        && ((s.SourceKey == SuggestionBuilder.InstagramNoDateSourceKey && s.CreatedUtc < undatedCutoff)
+                            || (s.SourceKey != SuggestionBuilder.InstagramNoDateSourceKey
+                                && ((s.End ?? s.Start) < cutoff || (s.Recurrence == "" && s.Start >= tooFar)))))
             .ToListAsync(ct);
         if (candidates.Count == 0) return;
 

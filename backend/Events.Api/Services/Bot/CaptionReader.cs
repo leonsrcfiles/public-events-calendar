@@ -98,6 +98,36 @@ public static partial class CaptionReader
         return found;
     }
 
+    /// <summary>A post that names no date: one event on <paramref name="day"/> for the admin to correct from the flyer.</summary>
+    public static FoundEvent Undated(string? caption, DateOnly day, string imageUrl, string account)
+    {
+        var text = (caption ?? string.Empty).Replace("\r", "");
+        var title = TitleOf(text);
+        if (title.Length == 0) title = $"Post from @{account}";
+        var times = RegularNights.ReadTimes(DottedTime().Replace(text, "${h}:${m}${ap}"));
+        var start = day.ToDateTime(times?.Start ?? new TimeOnly(21, 0));
+        DateTime? end = null;
+        if (times?.End is { } endTime)
+        {
+            end = day.ToDateTime(endTime);
+            if (end <= start) end = end.Value.AddDays(1);
+        }
+        return new FoundEvent(
+            Title: title,
+            Venue: string.Empty,
+            Start: DateTime.SpecifyKind(start, DateTimeKind.Unspecified),
+            End: end is null ? null : DateTime.SpecifyKind(end.Value, DateTimeKind.Unspecified),
+            TimeStated: times is not null,
+            Category: string.Empty,
+            Description: DescriptionOf(text),
+            ImageNumber: 0,
+            Confidence: "low",
+            Notes: "No date in the caption, so today's date is a placeholder: set the date (and time) from the flyer, " +
+                   "or dismiss it if the post isn't an event.",
+            ImageUrl: imageUrl,
+            Link: string.Empty);
+    }
+
     // ---------------------------------------------------------------- dates
 
     private static readonly string[] Months =

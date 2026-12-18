@@ -102,6 +102,10 @@ public class SuggestionBuilder
     /// Not an own-page source: one post can announce several events, so duplicates go by title and date.</summary>
     public const string InstagramSourceKey = "instagram";
 
+    /// <summary>SourceKey of a suggestion from an Instagram post whose caption names no date (its date is a placeholder,
+    /// so it doesn't expire like the others: see EventBot.ExpirePastSuggestionsAsync).</summary>
+    public const string InstagramNoDateSourceKey = "instagram-nodate";
+
     /// <summary>
     /// Sources whose SourceUrl is the event's own page (or ticket page), so the link alone tells events apart.
     /// An event from such a source that had no link of its own is saved with "-nolink" added to the key instead,
@@ -111,8 +115,12 @@ public class SuggestionBuilder
         sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey or EventsCalendarSourceKey;
 
     /// <summary>The suggested event's own page, to fill in the event form's link, or empty when there isn't one.</summary>
+    /// Instagram posts count too (Leon's request), as the only link there is; a venue's own page replaces it later
+    /// (see AddLinkAsync), and calendar events' links aren't used to spot duplicates.
     public static string EventLinkOf(EventSuggestion s) =>
-        HasOwnPage(s.SourceKey) && EventLimits.IsWebUrl(s.SourceUrl) ? s.SourceUrl : string.Empty;
+        (HasOwnPage(s.SourceKey) || s.SourceKey is InstagramSourceKey or InstagramNoDateSourceKey) && EventLimits.IsWebUrl(s.SourceUrl)
+            ? s.SourceUrl
+            : string.Empty;
 
     private const string NoLinkSuffix = "-nolink";
 
@@ -159,7 +167,9 @@ public class SuggestionBuilder
         // typed any page), only suggestions' links are.
         var eventRows = await db.Events.AsNoTracking().Where(e => e.Start >= from || e.Recurrence != "")
             .Select(e => new { e.Id, e.Title, e.Start, e.End, e.Location, e.Recurrence, e.ExcludedDates, e.Link }).ToListAsync(ct);
-        var needLink = eventRows.Where(e => e.Recurrence == "" && e.Link == "").Select(e => e.Id).ToHashSet();
+        // An Instagram post as the link is a stand-in: the event's own page, when a venue's list has one, replaces it.
+        var needLink = eventRows.Where(e => e.Recurrence == "" && (e.Link == "" || InstagramHandle.IsInstagramUrl(e.Link)))
+            .Select(e => e.Id).ToHashSet();
         var eventIds = eventRows.Select(e => e.Id).ToHashSet();
         var events = eventRows.Select(e => new
         {
@@ -559,7 +569,7 @@ public class SuggestionBuilder
 
         var e = await db.Events.FindAsync([s.Id], ct);
         if (e is null || e.Link == link) return false;
-        if (e.Link.Length > 0 && (!Uri.TryCreate(e.Link, UriKind.Absolute, out var current)
+        if (e.Link.Length > 0 && !InstagramHandle.IsInstagramUrl(e.Link) && (!Uri.TryCreate(e.Link, UriKind.Absolute, out var current)
                                   || !current.Host.Equals(new Uri(link).Host, StringComparison.OrdinalIgnoreCase))) return false;
         e.Link = link;
         e.UpdatedUtc = DateTime.UtcNow;
@@ -613,7 +623,7 @@ public class SuggestionBuilder
 
         if (id is not { } eventId) return false;
         var e = await db.Events.FindAsync([eventId], ct);
-        if (e is null || e.Link.Length > 0 || e.Recurrence.Length > 0) return false;
+        if (e is null || (e.Link.Length > 0 && !InstagramHandle.IsInstagramUrl(e.Link)) || e.Recurrence.Length > 0) return false;
         e.Link = link;
         e.UpdatedUtc = DateTime.UtcNow;
         // Each event gets one link, so another found event can't claim it too.

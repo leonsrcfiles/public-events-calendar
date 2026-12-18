@@ -61,7 +61,13 @@ When the bot finds an event, it looks for those words in the event's title and d
 - **Time**: the first time or range ("9pm", "10pm-2am", "11.30am"); none → 9 PM, marked "Time not stated".
 - **Title**: the first line that isn't only a date, time or hashtags, without the date and time words, up to its
   first sentence. **Description**: the caption without its trailing hashtags.
-- Posts with none of these (photos, recaps…) are skipped. Past dates are skipped. The same event found again
+- **Posts with none of these** (the date is often only on the flyer) still come in if they're from the last 14 days,
+  dated today as a placeholder and marked "No date in the caption": set the date from the flyer, or dismiss it. These
+  wait in To review for up to 30 days. Older undated posts are skipped. Past dates are skipped.
+- **Each post is read once**: the bot remembers posts it has read (`ProcessedPosts`, key `ig:<post id>`), so a
+  dismissed post doesn't come back. Tick **Include All** with Check now to read them all again.
+- **Link**: the event's link is the Instagram post; if the venue's own events page lists the event later, its own
+  page replaces the post link. The same event found again
   (same day, similar title) isn't suggested twice, including when the venue's own events page lists it too.
 
 ## Instagram (one-time setup)
