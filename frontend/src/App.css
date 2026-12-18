@@ -2291,3 +2291,109 @@ div.color-field {
 .cal-dayhead .moon {
   margin: 0 0 0 7px;
 }
+
+/* ───────────── Phones: room to read ───────────── */
+
+/* The category buttons' row: part of the filter column/row as before, except on phones (below). */
+.category-buttons {
+  display: contents;
+}
+
+@media (max-width: 600px) {
+  /* Filters: one swipeable row of categories (fading out at the right edge), the location menu full width.
+     min-width: 0 everywhere up the chain, so the row scrolls instead of widening the page. */
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .category-filters {
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .category-buttons {
+    display: flex;
+    flex-wrap: nowrap;
+    flex: 1 1 100%;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 80%, transparent);
+    mask-image: linear-gradient(to right, #000 80%, transparent);
+  }
+
+  .category-buttons::-webkit-scrollbar {
+    display: none;
+  }
+
+  .category-buttons .category-button {
+    flex: none;
+  }
+
+  .category-buttons .category-button:last-child {
+    margin-right: 40px; /* so the last one can scroll clear of the fade */
+  }
+
+  .location-filter {
+    width: 100%;
+  }
+
+  .location-filter select {
+    flex: 1;
+    width: auto;
+    min-height: 44px;
+  }
+
+  /* List: time on its own line, then the title, larger, then the place. */
+  .list-event {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+
+  .list-event-time {
+    color: var(--smoke);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .list-event-title {
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .list-event-location {
+    grid-column: auto;
+    font-size: 11px;
+  }
+
+  .calendar-panel [data-date] {
+    scroll-margin-top: 70px; /* clear of the sticky top bar when a tapped day scrolls into view */
+  }
+
+  /* Month: a colored bar per event; tapping the day opens it in the list. */
+  .calendar-layout {
+    --cal-day-height: 64px;
+  }
+
+  .calendar-panel .cal-event:has(.is-bar) {
+    min-height: 0;
+    height: 7px;
+    margin-top: 3px;
+    padding: 0;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .block-event.is-bar {
+    display: block;
+    height: 100%;
+  }
+
+  .calendar-panel .cal-day {
+    cursor: pointer;
+  }
+}

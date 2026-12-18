@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import FullCalendar, { type DateClickInfo, type EventClickInfo } from '@fullcalendar/react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import FullCalendar, { type CalendarRef, type DateClickInfo, type EventClickInfo } from '@fullcalendar/react';
 import classicThemePlugin from '@fullcalendar/react/themes/classic';
 import dayGridPlugin from '@fullcalendar/react/daygrid';
 import listPlugin from '@fullcalendar/react/list';
@@ -59,6 +59,18 @@ const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'conta
 const toDateString = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+// Phones get a calendar made for reading: the list first, month days as colored bars (tap a day to read it in the
+// list), no week view (seven columns are too narrow to read).
+const PHONE_QUERY = '(max-width: 600px)';
+const isPhoneNow = () => window.matchMedia(PHONE_QUERY).matches;
+function usePhone() {
+  return useSyncExternalStore((onChange) => {
+    const query = window.matchMedia(PHONE_QUERY);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, isPhoneNow);
+}
+
 const moonTime = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
 
 // A small full (bright, glowing) or new (dark, outlined) moon in a day's top corner.
@@ -90,7 +102,11 @@ function App() {
   const [selectedLocation, setSelectedLocation] = useState(ALL_LOCATIONS);
   const [selectedEvent, setSelectedEvent] = useState<Shown | null>(null);
   // Current calendar view, so the list and week views can be sized to match the month grid.
-  const [viewType, setViewType] = useState('dayGridMonth');
+  const isPhone = usePhone();
+  const calendarRef = useRef<CalendarRef>(null);
+  // Where the calendar starts (read once by FullCalendar), and the view it shows now.
+  const [startView] = useState(() => (isPhoneNow() ? 'listMonth' : 'dayGridMonth'));
+  const [viewType, setViewType] = useState(startView);
   // Dates the calendar shows (YYYY-MM-DD, end exclusive), so repeating events are expanded only there.
   const [range, setRange] = useState(() => {
     const today = seattleToday();
@@ -280,11 +296,28 @@ function App() {
 
   function handleEventClick(info: EventClickInfo) {
     const event = shownEvents.find((item) => item.key === info.event.id);
-    if (event) setSelectedEvent(event);
+    if (!event) return;
+    // Phones: a month day's bars are too small to aim at, so a tap opens the whole day in the list.
+    if (isPhone && viewType === 'dayGridMonth' && !admin.isAdmin) showDayInList(event.date);
+    else setSelectedEvent(event);
   }
 
   function handleDateClick(info: DateClickInfo) {
-    if (admin.isAdmin) setForm({ event: null, initialDate: info.dateStr.slice(0, 10) });
+    const date = info.dateStr.slice(0, 10);
+    if (admin.isAdmin) setForm({ event: null, initialDate: date });
+    else if (isPhone) showDayInList(date);
+  }
+
+  // Phones: a tapped day of the month grid opens the list at that day (or the next day with events).
+  function showDayInList(date: string) {
+    const api = calendarRef.current?.getApi();
+    if (!api) return;
+    api.changeView('listMonth', date);
+    window.setTimeout(() => {
+      const days = [...document.querySelectorAll<HTMLElement>('.calendar-panel .is-list [data-date]')];
+      const day = days.find((d) => (d.dataset.date ?? '') >= date) ?? days[days.length - 1];
+      day?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   }
 
   // The event form, filled in from an event the bot found.
@@ -471,6 +504,8 @@ function App() {
               <div className="calendar-layout">
                 <nav className="category-filters" aria-label="Filter events by category and location">
                   <span className="event-count">{filteredEvents.length} events</span>
+                  {/* One swipeable row on phones; on wider screens the buttons sit in the filter column/row as before. */}
+                  <div className="category-buttons">
                   {[ALL, ...categoryNames].map((category) => {
                     const cat = categoryByName.get(category);
                     const active = category === ALL ? activeCategories.length === 0 : activeCategories.includes(category);
@@ -496,6 +531,7 @@ function App() {
                       </button>
                     );
                   })}
+                  </div>
 
                   <label className="location-filter">
                     <span className="location-filter-label">Location</span>
@@ -520,12 +556,13 @@ function App() {
                   {loadError && <p className="empty-state">{loadError}</p>}
 
                   <FullCalendar
+                    ref={calendarRef}
                     plugins={[classicThemePlugin, dayGridPlugin, listPlugin, interactionPlugin]}
-                    initialView="dayGridMonth"
+                    initialView={startView}
                     headerToolbar={{
                       left: 'prev,next today',
                       center: 'title',
-                      right: 'listMonth,dayGridMonth,dayGridWeek',
+                      right: isPhone ? 'listMonth,dayGridMonth' : 'listMonth,dayGridMonth,dayGridWeek',
                     }}
                     views={{
                       // Week view shows every event (no "+more" link).
@@ -562,6 +599,9 @@ function App() {
                           <span className="list-event-title">{arg.event.title}</span>
                           <span className="list-event-location">{arg.event.extendedProps.location}</span>
                         </span>
+                      ) : isPhone ? (
+                        // Too narrow for words: a colored bar per event; the day opens in the list when tapped.
+                        <span className="block-event is-bar" aria-label={arg.event.title} />
                       ) : (
                         <span className="block-event">
                           <span className="block-event-title">
@@ -601,7 +641,8 @@ function App() {
                         </>
                       );
                     }}
-                    height={isListView ? '100%' : 'auto'}
+                    // Phones: the list grows with its events, so only the page scrolls (no box scrolling inside it).
+                    height={isListView && !isPhone ? '100%' : 'auto'}
                     datesSet={(info) => {
                       setViewType(info.view.type);
                       const from = toDateString(info.start);
