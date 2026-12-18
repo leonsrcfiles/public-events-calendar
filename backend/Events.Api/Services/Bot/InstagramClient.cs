@@ -71,6 +71,7 @@ public partial class InstagramClient(HttpClient http, IOptionsMonitor<EventBotOp
         if (!string.IsNullOrWhiteSpace(O.UserId)) return O.UserId.Trim();
         if (ownAccountId is not null) return ownAccountId;
 
+        InstagramException? pageError = null;
         try
         {
             var page = await GetAsync("me?fields=name,instagram_business_account{id,username}", ct, null);
@@ -84,9 +85,23 @@ public partial class InstagramClient(HttpClient http, IOptionsMonitor<EventBotOp
         catch (InstagramException ex) when (!ex.StopRun)
         {
             // Not a Page token ("instagram_business_account" isn't a field of a user): look through their Pages.
+            pageError = ex;
         }
 
-        var json = await GetAsync("me/accounts?fields=name,instagram_business_account{id,username}", ct, null);
+        JsonNode json;
+        try
+        {
+            json = await GetAsync("me/accounts?fields=name,instagram_business_account{id,username}", ct, null);
+        }
+        catch (InstagramException ex) when (!ex.StopRun && ex.Message.Contains("(accounts)"))
+        {
+            // A Page token (Pages have no "accounts"), so the first answer is the one that explains the problem.
+            throw new InstagramException(
+                "The token is a Page token, but Instagram wouldn't say which Instagram account is linked to the Page" +
+                (pageError is null ? " (the Page has none linked)" : $": {pageError.Message.Replace("Instagram refused: ", "")}") +
+                ". Check the token has pages_read_engagement and the Page is linked to the calendar's Instagram account.",
+                stopRun: true);
+        }
         foreach (var page in json["data"] as JsonArray ?? new JsonArray())
         {
             if (Str(page?["instagram_business_account"]?["id"]) is { Length: > 0 } id)
