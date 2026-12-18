@@ -2245,3 +2245,49 @@ div.color-field {
     border-top: 1px solid var(--line);
   }
 }
+
+/* Moon phases in a day's top corner: full = a glowing white disc, new = a dark disc with a thin ring.
+   The day number keeps its place; the moon sits on the other side. */
+.calendar-panel .cal-day-top {
+  flex: 1 1 auto;
+  display: flex !important;
+  align-items: center;
+}
+
+.calendar-panel .cal-day-number {
+  margin-left: auto;
+}
+
+.moon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: auto;
+  line-height: 0;
+}
+
+.moon svg {
+  width: 11px;
+  height: 11px;
+  overflow: visible;
+}
+
+.moon-full circle {
+  fill: var(--white);
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.85));
+}
+
+.moon-new circle {
+  fill: var(--ink);
+  stroke: var(--smoke);
+  stroke-width: 1;
+}
+
+.cal-dayhead-text {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.cal-dayhead .moon {
+  margin: 0 0 0 7px;
+}

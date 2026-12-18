@@ -21,6 +21,7 @@ import { LocationManager } from './components/LocationManager';
 import { ReviewQueue } from './components/ReviewQueue';
 import { Hero } from './components/Hero';
 import { addDays, describeRecurrence, formatDay, occurrencesOf, seattleToday } from './recurrence';
+import { moonPhases, type MoonEvent } from './moon';
 import './App.css';
 
 const ALL = 'All events';
@@ -57,6 +58,20 @@ const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'conta
 // A calendar Date as YYYY-MM-DD in local time (FullCalendar gives local midnights).
 const toDateString = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const moonTime = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
+
+// A small full (bright, glowing) or new (dark, outlined) moon in a day's top corner.
+function MoonIcon({ moon }: { moon: MoonEvent }) {
+  const label = `${moon.phase === 'full' ? 'Full moon' : 'New moon'} at ${moonTime.format(moon.time)}`;
+  return (
+    <span className={`moon moon-${moon.phase}`} title={label} role="img" aria-label={label}>
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        <circle cx="6" cy="6" r="5" />
+      </svg>
+    </span>
+  );
+}
 
 function App() {
   const admin = useAdmin();
@@ -183,6 +198,9 @@ function App() {
         location: e.location ?? '',
         fill: categoryBackground(eventColors(e)),
       }));
+
+  // New and full moons on the dates shown (worked out in the browser: see moon.ts).
+  const moons = useMemo(() => moonPhases(addDays(range.from, -7), addDays(range.to, 7)), [range]);
 
   // FullCalendar only takes a solid event color, so gradients are layered on with one class per category.
   const gradientCss = useMemo(
@@ -561,7 +579,28 @@ function App() {
                     dateClick={handleDateClick}
                     toolbarTitleClass="cal-title"
                     dayHeaderClass="cal-dayhead"
+                    dayHeaderContent={(arg) => {
+                      // The week view has no day numbers in its cells, so its moons go beside "MON 5".
+                      const moon = viewType === 'dayGridWeek' ? moons.get(toDateString(arg.date)) : undefined;
+                      return (
+                        <span className="cal-dayhead-text">
+                          {arg.text}
+                          {moon && <MoonIcon moon={moon} />}
+                        </span>
+                      );
+                    }}
                     dayCellClass="cal-day"
+                    dayCellTopInnerClass="cal-day-top"
+                    dayCellTopContent={(arg) => {
+                      // FullCalendar's date markers hold the day in their UTC fields.
+                      const moon = moons.get(arg.date.toISOString().slice(0, 10));
+                      return (
+                        <>
+                          {moon && <MoonIcon moon={moon} />}
+                          <span className="cal-day-number">{arg.dayNumberText}</span>
+                        </>
+                      );
+                    }}
                     height={isListView ? '100%' : 'auto'}
                     datesSet={(info) => {
                       setViewType(info.view.type);
