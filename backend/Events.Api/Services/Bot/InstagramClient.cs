@@ -64,10 +64,27 @@ public partial class InstagramClient(HttpClient http, IOptionsMonitor<EventBotOp
     }
 
     // The calendar's own Instagram professional account, which Business Discovery is called through.
+    // A Page token: "me" is the Page, so its linked account is read directly. A user or system user token: "me" is
+    // the person, so the account is found through the Pages they manage.
     private async Task<string> OwnAccountIdAsync(CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(O.UserId)) return O.UserId.Trim();
         if (ownAccountId is not null) return ownAccountId;
+
+        try
+        {
+            var page = await GetAsync("me?fields=name,instagram_business_account{id,username}", ct, null);
+            if (Str(page["instagram_business_account"]?["id"]) is { Length: > 0 } pageAccount)
+            {
+                logger.LogInformation("Instagram: reading through @{Username} (account {Id}, Page token)",
+                    Str(page["instagram_business_account"]?["username"]), pageAccount);
+                return ownAccountId = pageAccount;
+            }
+        }
+        catch (InstagramException ex) when (!ex.StopRun)
+        {
+            // Not a Page token ("instagram_business_account" isn't a field of a user): look through their Pages.
+        }
 
         var json = await GetAsync("me/accounts?fields=name,instagram_business_account{id,username}", ct, null);
         foreach (var page in json["data"] as JsonArray ?? new JsonArray())

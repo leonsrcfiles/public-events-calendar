@@ -81,7 +81,12 @@ a Facebook Page, with an access token. All free. Do these once:
 5. **System user and token** (a token that never expires). In Business settings → *Users* → *System users* → *Add*
    (an admin system user). *Assign assets*: the app (full control), the Page and the Instagram account. Then
    *Generate new token*: pick the app, expiry **Never**, and these permissions: `instagram_basic`,
-   `instagram_manage_insights`, `pages_read_engagement`, `pages_show_list` (and `business_management` if offered).
+   `instagram_manage_insights`, `pages_read_engagement`, `pages_show_list` and **`ads_read`** (Meta requires
+   `ads_read` when the Page role comes through a business portfolio, as a system user's does; without it Instagram
+   answers "(#10) Application does not have permission"). The app needs these permissions first: in the app's
+   *Use cases*, customize "Manage messaging & content on Instagram" → *API setup with Facebook login* and add the
+   first four, and add the "Create & manage ads with Marketing API" use case for `ads_read` (read-only; no ads are
+   made). Check the token at https://developers.facebook.com/tools/debug/accesstoken (Scopes should list all five).
    Copy the token. Don't paste it in chats or files in the repo.
 6. **Give the token to the calendar.**
    - Azure: GitHub repo → Settings → Environments → **prod** → add the secret `INSTAGRAM_ACCESS_TOKEN`, then
@@ -91,6 +96,12 @@ a Facebook Page, with an access token. All free. Do these once:
    filled in from it automatically. Press **Check now**: each account gets a line in the check details, e.g.
    "PONY (Instagram @ponyseattle): 25 recent posts read, 4 with a date, 3 new", or a note that it couldn't be read
    (age-restricted, personal account…). Clear the box for accounts that can't be read.
+
+**If the system user token gets "(#10) Application does not have permission"** for Business Discovery (Dec 2026:
+it did for Leon even with all five scopes), use a **Page token** instead, which also never expires: in Graph API
+Explorer, get a User token with the five permissions; in the Access Token Debugger, *Extend Access Token* (60 days);
+back in Explorer, run `me/accounts` with that token and copy the Page's `access_token`. The Debugger should show
+Type: Page, Expires: Never. The bot accepts either kind (with a Page token it reads the Page's linked account).
 
 If the token stops working (revoked, password change…), checks say "The Instagram token was refused": make a new one
 (step 5) and replace the secret.
