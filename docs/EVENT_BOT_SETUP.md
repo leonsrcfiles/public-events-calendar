@@ -24,6 +24,12 @@ of pages it has a reader for (below) and captions by simple rules, and costs not
      link and reads the event there (exact times, description, flyer). Each event links to its Partiful page.
      Private or cancelled Partiful events are skipped.
    - **EventsCalendar.co calendars** embedded in a page are read from their feed.
+   - **Calendar feeds** (Dec 18, 2026): a page that links to a calendar subscription (`webcal://…`, a `.ics` link,
+     like Slightly Furry's "Subscribe to our events" Google Calendar) or embeds a Google Calendar is read from that
+     feed. The events page can also be the `.ics` link itself. Times are converted to Seattle time; repeating
+     entries stay repeating (daily/weekly/monthly; yearly ones are skipped with a note); cancelled entries are
+     skipped; all-day entries come in at 9 PM. Changed single dates of a repeating entry aren't picked up, and skipped
+     dates are only mentioned in the notes. SourceKey `ics`, read by `Services/Bot/IcsEvents.cs`.
    - **Any other page** shows a note in the check details: "The bot can't read this kind of events page yet." Add
      its events by hand, or ask for a reader for that site (each new reader is a small code change).
 

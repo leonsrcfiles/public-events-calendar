@@ -102,6 +102,10 @@ public class SuggestionBuilder
     /// Not an own-page source: one post can announce several events, so duplicates go by title and date.</summary>
     public const string InstagramSourceKey = "instagram";
 
+    /// <summary>SourceKey of suggestions read from a calendar feed (.ics, e.g. a venue's public Google Calendar).
+    /// Entries rarely have their own page, so this isn't an own-page source: duplicates go by title and date.</summary>
+    public const string IcsSourceKey = "ics";
+
     /// <summary>SourceKey of a suggestion from an Instagram post whose caption names no date (its date is a placeholder,
     /// so it doesn't expire like the others: see EventBot.ExpirePastSuggestionsAsync).</summary>
     public const string InstagramNoDateSourceKey = "instagram-nodate";
@@ -405,7 +409,8 @@ public class SuggestionBuilder
 
     // Updates come only from the readers that know which event is which (own pages, regular nights); older suggestions
     // read by AI (before Dec 2026) or pasted aren't updated.
-    private static bool CanRefresh(string sourceKey) => HasOwnPage(sourceKey) || sourceKey == RegularNightsSourceKey;
+    private static bool CanRefresh(string sourceKey) =>
+        HasOwnPage(sourceKey) || sourceKey == RegularNightsSourceKey || sourceKey == IcsSourceKey;
 
     // A found event that's already known: update its description and flyer where the venue changed or added them, on
     // the waiting suggestion and/or the calendar event it matches. Matching as for links: the same own page decides;

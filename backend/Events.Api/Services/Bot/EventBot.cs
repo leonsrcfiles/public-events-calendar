@@ -280,6 +280,26 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 return string.Join(", ", parts) + ".";
             }
 
+            // The events in a calendar feed (.ics), from today on.
+            async Task<string> AddFromFeedAsync(Location location, string ics, string what)
+            {
+                var feed = IcsEvents.Parse(ics, builder.Today);
+                var result = await builder.AddAsync(feed.Events, [], location, location.EventsUrl, SuggestionBuilder.IcsSourceKey, ct);
+                run.PostsRead++;
+                run.EventsFound += result.Added.Count;
+                var parts = new List<string>
+                {
+                    $"{Plural(feed.Events.Count, "upcoming event")} in {what}" + (feed.Repeating > 0 ? $" ({feed.Repeating} repeating)" : ""),
+                    $"{result.Added.Count} new",
+                };
+                if (result.Duplicates > 0) parts.Add($"{result.Duplicates} already known");
+                if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
+                if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
+                if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
+                if (feed.Unsupported > 0) parts.Add($"{feed.Unsupported} repeat in a way the calendar can't hold (add those by hand)");
+                return string.Join(", ", parts) + ".";
+            }
+
             async Task<string> CheckEventsCalendarAsync(Location location, string projectId)
             {
                 var (configJson, _) = await web.FetchAsync(EventsCalendarFeed.ConfigUrl(projectId), ct);
@@ -339,6 +359,12 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 }
 
                 var (html, baseUri) = await web.FetchAsync(location.EventsUrl, ct);
+
+                // The events page is itself a calendar feed (.ics): read it.
+                if (IcsEvents.LooksLikeIcs(html))
+                {
+                    return await AddFromFeedAsync(location, html, "the calendar feed");
+                }
 
                 // Squarespace events list: read directly, every time (it's free; duplicates are skipped).
                 if (SquarespaceEvents.LooksLikeEventList(html))
@@ -422,6 +448,20 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     if (unreadable > 0) parts.Add($"{unreadable} couldn't be read or aren't public");
                     if (partiful.Count > PartifulEvents.MaxEvents) parts.Add($"only the first {PartifulEvents.MaxEvents} were read");
                     return string.Join(", ", parts) + ".";
+                }
+
+                // A page that links to (or embeds) a calendar feed, like a "Subscribe to our events" Google Calendar link.
+                if (IcsEvents.FindFeed(html, baseUri) is { } feedUrl)
+                {
+                    var (feed, _) = await web.FetchAsync(feedUrl, ct);
+                    if (!IcsEvents.LooksLikeIcs(feed))
+                    {
+                        throw new BotSourceException("The page links to a calendar feed, but it couldn't be read (it may not be public).");
+                    }
+                    return await AddFromFeedAsync(location, feed,
+                        feedUrl.Contains("calendar.google.com", StringComparison.OrdinalIgnoreCase)
+                            ? "the page's Google Calendar"
+                            : "the page's calendar feed");
                 }
 
                 // None of the bot's readers recognised the page. (The bot doesn't use AI to read pages.)
