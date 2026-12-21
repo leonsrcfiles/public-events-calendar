@@ -22,6 +22,7 @@ import { ReviewQueue } from './components/ReviewQueue';
 import { Hero } from './components/Hero';
 import { addDays, describeRecurrence, formatDay, occurrencesOf, seattleToday } from './recurrence';
 import { moonPhases, type MoonEvent } from './moon';
+import { seasonStarts, signAt, type SeasonStart } from './zodiac';
 import './App.css';
 
 const ALL = 'All events';
@@ -59,8 +60,7 @@ const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'conta
 const toDateString = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-// Phones get a calendar made for reading: the list first, month days as colored bars (tap a day to read it in the
-// list), no week view (seven columns are too narrow to read).
+// Phones: the calendar runs edge to edge with small wrapping titles, so month and week can be read (see App.css).
 const PHONE_QUERY = '(max-width: 600px)';
 const isPhoneNow = () => window.matchMedia(PHONE_QUERY).matches;
 function usePhone() {
@@ -85,6 +85,36 @@ function MoonIcon({ moon }: { moon: MoonEvent }) {
   );
 }
 
+const seasonDay = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric' });
+
+// The sign whose season starts that day, as its symbol (like the moons, in a day's top corner).
+function SeasonIcon({ start }: { start: SeasonStart }) {
+  const label = `${start.sign.name} season begins at ${moonTime.format(start.time)}`;
+  return (
+    <span className="season-icon" title={label} role="img" aria-label={label}>
+      {start.sign.glyph}
+    </span>
+  );
+}
+
+// "♐ Sagittarius season" for right now, with when the next one starts in its tooltip.
+function CurrentSeason() {
+  const now = new Date();
+  const sign = signAt(now);
+  const next = [...seasonStarts(seattleToday(), addDays(seattleToday(), 33)).values()].find((s) => s.time > now);
+  const label = next
+    ? `${sign.name} season, until ${next.sign.name} season begins ${seasonDay.format(next.time)} at ${moonTime.format(next.time)}`
+    : `${sign.name} season`;
+  return (
+    <span className="current-season" title={label}>
+      <span className="season-icon" aria-hidden="true">
+        {sign.glyph}
+      </span>
+      {sign.name} season
+    </span>
+  );
+}
+
 function App() {
   const admin = useAdmin();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -104,9 +134,9 @@ function App() {
   // Current calendar view, so the list and week views can be sized to match the month grid.
   const isPhone = usePhone();
   const calendarRef = useRef<CalendarRef>(null);
-  // Where the calendar starts (read once by FullCalendar), and the view it shows now.
-  const [startView] = useState(() => (isPhoneNow() ? 'listMonth' : 'dayGridMonth'));
-  const [viewType, setViewType] = useState(startView);
+  // Every visitor starts on the month grid (phones too); viewType is the view shown now.
+  const startView = 'dayGridMonth';
+  const [viewType, setViewType] = useState<string>(startView);
   // Dates the calendar shows (YYYY-MM-DD, end exclusive), so repeating events are expanded only there.
   const [range, setRange] = useState(() => {
     const today = seattleToday();
@@ -217,6 +247,7 @@ function App() {
 
   // New and full moons on the dates shown (worked out in the browser: see moon.ts).
   const moons = useMemo(() => moonPhases(addDays(range.from, -7), addDays(range.to, 7)), [range]);
+  const seasons = useMemo(() => seasonStarts(addDays(range.from, -7), addDays(range.to, 7)), [range]);
 
   // FullCalendar only takes a solid event color, so gradients are layered on with one class per category.
   const gradientCss = useMemo(
@@ -289,6 +320,10 @@ function App() {
   const shownEvents = useMemo(() => expand(filteredEvents, addDays(range.from, -7), range.to), [filteredEvents, range]);
 
   const today = seattleToday();
+  // How far back visitors can look: the whole of last month on the month and week grids;
+  // the list starts today, so it never shows past events. Admins can still go back to fix old events.
+  const firstOfLastMonth = addDays(today.slice(0, 8) + '01', -1).slice(0, 8) + '01';
+  const validRange = admin.isAdmin ? undefined : { start: isListView ? today : firstOfLastMonth };
   const upcomingEvents = expand(filteredEvents, addDays(today, -1), addDays(today, 400))
     .filter((event) => new Date(event.end ?? event.start) >= new Date())
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
@@ -297,9 +332,7 @@ function App() {
   function handleEventClick(info: EventClickInfo) {
     const event = shownEvents.find((item) => item.key === info.event.id);
     if (!event) return;
-    // Phones: a month day's bars are too small to aim at, so a tap opens the whole day in the list.
-    if (isPhone && viewType === 'dayGridMonth' && !admin.isAdmin) showDayInList(event.date);
-    else setSelectedEvent(event);
+    setSelectedEvent(event);
   }
 
   function handleDateClick(info: DateClickInfo) {
@@ -308,7 +341,7 @@ function App() {
     else if (isPhone) showDayInList(date);
   }
 
-  // Phones: a tapped day of the month grid opens the list at that day (or the next day with events).
+  // Phones: a tapped day of the month grid (not an event) opens the list at that day (or the next day with events).
   function showDayInList(date: string) {
     const api = calendarRef.current?.getApi();
     if (!api) return;
@@ -463,7 +496,7 @@ function App() {
           )}
           {admin.enabled && !admin.account && (
             <button className="link-button" onClick={handleSignIn}>
-              Admin sign in
+              Admin<span className="hide-on-phone"> sign in</span>
             </button>
           )}
           {admin.account && (
@@ -503,7 +536,10 @@ function App() {
             <div className="calendar-panel" id="calendar" data-color-scheme="dark">
               <div className="calendar-layout">
                 <nav className="category-filters" aria-label="Filter events by category and location">
-                  <span className="event-count">{filteredEvents.length} events</span>
+                  <div className="calendar-meta">
+                    <span className="event-count">{filteredEvents.length} events</span>
+                    <CurrentSeason />
+                  </div>
                   {/* One swipeable row on phones; on wider screens the buttons sit in the filter column/row as before. */}
                   <div className="category-buttons">
                   {[ALL, ...categoryNames].map((category) => {
@@ -562,7 +598,7 @@ function App() {
                     headerToolbar={{
                       left: 'prev,next today',
                       center: 'title',
-                      right: isPhone ? 'listMonth,dayGridMonth' : 'listMonth,dayGridMonth,dayGridWeek',
+                      right: 'listMonth,dayGridMonth,dayGridWeek',
                     }}
                     views={{
                       // Week view shows every event (no "+more" link).
@@ -570,6 +606,7 @@ function App() {
                     }}
                     // Week view runs Monday to Sunday; the month grid keeps Sunday first.
                     firstDay={viewType === 'dayGridWeek' ? 1 : 0}
+                    validRange={validRange}
                     events={shownEvents.map((e) => {
                       const colors = eventColors(e);
                       const category = categoryByName.get(normalizeCategory(e.category));
@@ -600,8 +637,10 @@ function App() {
                           <span className="list-event-location">{arg.event.extendedProps.location}</span>
                         </span>
                       ) : isPhone ? (
-                        // Too narrow for words: a colored bar per event; the day opens in the list when tapped.
-                        <span className="block-event is-bar" aria-label={arg.event.title} />
+                        // Phones: just the title, small and wrapping, so it can be read in a narrow day.
+                        <span className="block-event is-compact">
+                          <span className="block-event-title">{arg.event.title}</span>
+                        </span>
                       ) : (
                         <span className="block-event">
                           <span className="block-event-title">
@@ -618,14 +657,21 @@ function App() {
                     eventClick={handleEventClick}
                     dateClick={handleDateClick}
                     toolbarTitleClass="cal-title"
+                    headerToolbarClass="cal-toolbar"
                     dayHeaderClass="cal-dayhead"
                     dayHeaderContent={(arg) => {
                       // The week view has no day numbers in its cells, so its moons go beside "MON 5".
                       const moon = viewType === 'dayGridWeek' ? moons.get(toDateString(arg.date)) : undefined;
+                      const season = viewType === 'dayGridWeek' ? seasons.get(toDateString(arg.date)) : undefined;
                       return (
                         <span className="cal-dayhead-text">
                           {arg.text}
+                          {/* Phones only get "M", "T"…: add the date so the week can be told apart. */}
+                          {viewType === 'dayGridWeek' && !/\d/.test(arg.text) && (
+                            <span className="cal-dayhead-date">{arg.date.getDate()}</span>
+                          )}
                           {moon && <MoonIcon moon={moon} />}
+                          {season && <SeasonIcon start={season} />}
                         </span>
                       );
                     }}
@@ -633,10 +679,15 @@ function App() {
                     dayCellTopInnerClass="cal-day-top"
                     dayCellTopContent={(arg) => {
                       // FullCalendar's date markers hold the day in their UTC fields.
-                      const moon = moons.get(arg.date.toISOString().slice(0, 10));
+                      const day = arg.date.toISOString().slice(0, 10);
+                      const moon = moons.get(day);
+                      const season = seasons.get(day);
                       return (
                         <>
-                          {moon && <MoonIcon moon={moon} />}
+                          <span className="cal-day-marks">
+                            {moon && <MoonIcon moon={moon} />}
+                            {season && <SeasonIcon start={season} />}
+                          </span>
                           <span className="cal-day-number">{arg.dayNumberText}</span>
                         </>
                       );

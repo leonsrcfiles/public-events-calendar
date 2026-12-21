@@ -1092,8 +1092,49 @@ div.color-field {
 }
 
 @media (max-width: 600px) {
+  /* One line on phones: the name shrinks to fit instead of wrapping. */
   .topbar {
-    padding: 0 14px;
+    padding: 0 12px;
+    gap: 10px;
+    flex-wrap: nowrap;
+  }
+
+  .brand {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 6px;
+    font-size: clamp(10px, 3.3vw, 14px);
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+
+  .brand > span:not(.brand-mark) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand-mark {
+    display: none;
+  }
+
+  .topbar-actions {
+    flex: none;
+    gap: 10px;
+  }
+
+  .hide-on-phone {
+    display: none;
+  }
+
+  .topbar-actions .link-button {
+    font-size: 9px;
+    letter-spacing: 1px;
+  }
+
+  .public-label {
+    padding: 4px 7px;
+    font-size: 9px;
+    letter-spacing: 2px;
   }
 
   .top-nav {
@@ -2292,6 +2333,70 @@ div.color-field {
   margin: 0 0 0 7px;
 }
 
+/* Moon and season-start sign share a day's top-left corner; the day number stays right. */
+.cal-day-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.cal-day-marks .moon {
+  margin-right: 0;
+}
+
+/* Astrological season: the sign's symbol, white with the full moon's glow. */
+.season-icon {
+  display: inline-block;
+  font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols', 'DejaVu Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--white);
+  text-shadow: 0 0 4px rgba(255, 255, 255, 0.8);
+  cursor: default;
+}
+
+.cal-dayhead .season-icon {
+  margin-left: 6px;
+}
+
+.calendar-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.calendar-meta .event-count {
+  flex-basis: auto;
+  margin-bottom: 0;
+}
+
+.current-season {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--paper);
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Filters in a row above the calendar: count on the left, season on the right. */
+@media (max-width: 1100px) {
+  .calendar-meta {
+    flex: 1 1 100%;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}
+
 /* ───────────── Phones: room to read ───────────── */
 
 /* The category buttons' row: part of the filter column/row as before, except on phones (below). */
@@ -2300,41 +2405,34 @@ div.color-field {
 }
 
 @media (max-width: 600px) {
-  /* Filters: one swipeable row of categories (fading out at the right edge), the location menu full width.
-     min-width: 0 everywhere up the chain, so the row scrolls instead of widening the page. */
+  /* Filters: every category visible at once, as small chips wrapping onto as many rows as they need;
+     the location menu full width. min-width: 0 up the chain so nothing widens the page. */
   .calendar-layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
 
   .category-filters {
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
+    padding: 0 12px;
   }
 
   .category-buttons {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     flex: 1 1 100%;
-    gap: 8px;
+    gap: 6px;
     width: 100%;
     min-width: 0;
-    overflow-x: auto;
-    padding-bottom: 2px;
-    scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(to right, #000 80%, transparent);
-    mask-image: linear-gradient(to right, #000 80%, transparent);
-  }
-
-  .category-buttons::-webkit-scrollbar {
-    display: none;
   }
 
   .category-buttons .category-button {
     flex: none;
-  }
-
-  .category-buttons .category-button:last-child {
-    margin-right: 40px; /* so the last one can scroll clear of the fade */
+    width: auto;
+    padding: 7px 10px;
+    font-size: 10px;
+    letter-spacing: 1.5px;
   }
 
   .location-filter {
@@ -2374,26 +2472,72 @@ div.color-field {
     scroll-margin-top: 70px; /* clear of the sticky top bar when a tapped day scrolls into view */
   }
 
-  /* Month: a colored bar per event; tapping the day opens it in the list. */
+  /* The calendar runs edge to edge: no page margin, panel border or padding around it. */
+  .main-content {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .calendar-panel {
+    padding: 16px 0 0;
+    border-left: none;
+    border-right: none;
+  }
+
+  .upcoming-panel {
+    margin: 0 12px;
+  }
+
+  .calendar-panel .cal-toolbar {
+    padding: 0 12px;
+  }
+
+  /* Month and week: titles small and wrapping (up to 3 lines in a month day), so they can be read. */
   .calendar-layout {
-    --cal-day-height: 64px;
+    --cal-day-height: 76px;
   }
 
-  .calendar-panel .cal-event:has(.is-bar) {
-    min-height: 0;
-    height: 7px;
-    margin-top: 3px;
-    padding: 0;
-    border-radius: 4px;
-    overflow: hidden;
+  .calendar-panel .cal-event {
+    margin-left: 1px;
+    margin-right: 1px;
+    border-radius: 3px;
   }
 
-  .block-event.is-bar {
+  .block-event.is-compact {
+    padding: 1px 2px;
+    font-size: 10px;
+    line-height: 1.2;
+    letter-spacing: 0;
+  }
+
+  .block-event.is-compact .block-event-title {
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  .is-week .block-event.is-compact .block-event-title {
     display: block;
-    height: 100%;
+  }
+
+  .is-week .block-event.is-compact {
+    font-size: 11px;
   }
 
   .calendar-panel .cal-day {
     cursor: pointer;
+  }
+
+  .cal-dayhead {
+    letter-spacing: 1px;
+  }
+
+  .cal-dayhead-date {
+    margin-left: 3px;
+    color: var(--white);
   }
 }
