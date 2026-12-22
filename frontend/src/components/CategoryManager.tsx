@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { categoriesApi, normalizeKeywords, type Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
-import { categoriesOf, categoryBackground, normalizeCategory, readableTextColor } from '../categories';
+import {
+  categoriesOf,
+  categoryBackground,
+  groupCategories,
+  normalizeCategory,
+  normalizeGroup,
+  readableTextColor,
+  sameGroup,
+  type CategoryGroup,
+} from '../categories';
 
 type Props = {
   categories: Category[];
@@ -15,6 +24,13 @@ type Props = {
 type Draft = { name: string; color: string; gradientColor: string | null; keywords: string };
 
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
+
+// The group picker's choice that asks for a new group's name.
+const NEW_GROUP = '\u0000new';
+const GROUP_MAX = 40;
+
+// Category ids in the order the groups show them, for the reorder call.
+const flatten = (groups: CategoryGroup<Category>[]) => groups.flatMap((g) => g.categories.map((c) => c.id));
 
 // Starting second color when a gradient is switched on.
 const DEFAULT_GRADIENT_END = '#ffffff';
@@ -85,6 +101,9 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
   const [newColor, setNewColor] = useState('#ffffff');
   const [newGradient, setNewGradient] = useState<string | null>(null);
   const [newKeywords, setNewKeywords] = useState('');
+  const [newGroup, setNewGroup] = useState('');
+  // Group names being edited, by the group's current name.
+  const [groupDrafts, setGroupDrafts] = useState<Record<string, string>>({});
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +122,10 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
     }
     return map;
   }, [events]);
+
+  // The list as the filter bar shows it: groups in order, categories without a group last.
+  const groups = useMemo(() => groupCategories(categories), [categories]);
+  const groupNames = groups.filter((g) => g.name).map((g) => g.name);
 
   // Categories used by events that aren't in the list (e.g. an old "ARTS").
   const strays = useMemo(() => {
@@ -166,7 +189,13 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       return;
     }
 
-    const input = { name, color: draft.color, gradientColor: draft.gradientColor, keywords: normalizeKeywords(draft.keywords) };
+    const input = {
+      name,
+      color: draft.color,
+      gradientColor: draft.gradientColor,
+      keywords: normalizeKeywords(draft.keywords),
+      group: c.group ?? '',
+    };
     if (await run((t) => categoriesApi.update(c.id, input, t))) clearDraft(c.id);
   }
 
@@ -177,13 +206,94 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
     if (await run((t) => categoriesApi.remove(c.id, t))) clearDraft(c.id);
   }
 
-  async function move(index: number, by: -1 | 1) {
-    const ids = categories.map((c) => c.id);
+  // A category moves up or down within its group.
+  async function move(groupIndex: number, index: number, by: -1 | 1) {
+    const next = groups.map((g) => ({ ...g, categories: [...g.categories] }));
+    const list = next[groupIndex].categories;
     const target = index + by;
-    if (target < 0 || target >= ids.length) return;
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    await run((t) => categoriesApi.reorder(ids, t));
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    await run((t) => categoriesApi.reorder(flatten(next), t));
   }
+
+  // A whole group moves up or down (categories without a group always stay last).
+  async function moveGroup(groupIndex: number, by: -1 | 1) {
+    const target = groupIndex + by;
+    if (target < 0 || target >= groups.length || !groups[target].name || !groups[groupIndex].name) return;
+    const next = [...groups];
+    [next[groupIndex], next[target]] = [next[target], next[groupIndex]];
+    await run((t) => categoriesApi.reorder(flatten(next), t));
+  }
+
+  // Put a category in another group (or none): it goes to the end of that group.
+  async function changeGroup(c: Category, choice: string) {
+    let group = choice;
+    if (choice === NEW_GROUP) {
+      group = normalizeGroup(window.prompt('Name of the new group (for example “Who it’s for”):') ?? '');
+      if (!group) return;
+      if (group.length > GROUP_MAX) {
+        setError(`Group names can be up to ${GROUP_MAX} characters.`);
+        return;
+      }
+    }
+    const existing = groupNames.find((g) => sameGroup(g, group));
+    if (existing) group = existing;
+
+    const next = groups
+      .map((g) => ({ ...g, categories: g.categories.filter((x) => x.id !== c.id) }))
+      .filter((g) => g.categories.length > 0);
+    const moved = { ...c, group };
+    const target = next.find((g) => (group ? sameGroup(g.name, group) : !g.name));
+    if (target) target.categories.push(moved);
+    else if (group) {
+      // A new group goes after the other groups, before the categories without one.
+      const at = next.findIndex((g) => !g.name);
+      next.splice(at < 0 ? next.length : at, 0, { name: group, categories: [moved] });
+    } else next.push({ name: '', categories: [moved] });
+
+    const input = { name: c.name, color: c.color, gradientColor: c.gradientColor ?? null, keywords: c.keywords ?? '', group };
+    await run(async (t) => {
+      await categoriesApi.update(c.id, input, t);
+      await categoriesApi.reorder(flatten(next), t);
+    });
+  }
+
+  const groupDraft = (name: string) => groupDrafts[name] ?? name;
+  const clearGroupDraft = (name: string) =>
+    setGroupDrafts((current) => {
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
+
+  async function renameGroup(name: string) {
+    const to = normalizeGroup(groupDraft(name));
+    if (!to) {
+      setError('A group needs a name. Use “Ungroup” to take its categories out of it.');
+      return;
+    }
+    const other = groupNames.find((g) => g !== name && sameGroup(g, to));
+    if (other && !window.confirm(`${other} already exists. Move ${name}’s categories into ${other}?`)) return;
+    if (await run((t) => categoriesApi.renameGroup(name, to, t))) clearGroupDraft(name);
+  }
+
+  async function ungroup(name: string) {
+    if (!window.confirm(`Take every category out of ${name}? The categories themselves are kept.`)) return;
+    if (await run((t) => categoriesApi.renameGroup(name, '', t))) clearGroupDraft(name);
+  }
+
+  const groupPicker = (value: string, onPick: (choice: string) => void, label: string) => (
+    <select className="row-group" value={value} onChange={(e) => onPick(e.target.value)} disabled={busy} aria-label={label}>
+      <option value="">No group</option>
+      {value && !groupNames.includes(value) && <option value={value}>{value}</option>}
+      {groupNames.map((g) => (
+        <option key={g} value={g}>
+          {g}
+        </option>
+      ))}
+      <option value={NEW_GROUP}>New group…</option>
+    </select>
+  );
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -193,7 +303,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       setError("Category names can't contain commas.");
       return;
     }
-    const input = { name, color: newColor, gradientColor: newGradient, keywords: normalizeKeywords(newKeywords) };
+    const input = { name, color: newColor, gradientColor: newGradient, keywords: normalizeKeywords(newKeywords), group: newGroup };
     if (await run((t) => categoriesApi.create(input, t))) {
       setNewName('');
       setNewColor('#ffffff');
@@ -219,72 +329,135 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
         color to make it a gradient. Renaming a category renames it on its events too.
       </p>
       <p className="manager-hint">
+        Groups: the filter bar shows each group as a heading over its categories, in this order; visitors can tap a
+        heading to pick its whole group. Pick a category’s group on its row; categories with no group show last,
+        under “More”.
+      </p>
+      <p className="manager-hint">
         Keywords: when the event bot finds an event, it gives it the first category (in this order) with one of its
         keywords in the event’s title or description. Separate keywords with commas. They match whole words or
         phrases, in any capitalization, so add variations yourself (“queen, queens”).
       </p>
 
-      <ol className="category-list">
-        {categories.map((c, i) => {
-          const draft = draftFor(c);
-          const dirty = isDirty(c);
-          return (
-            <li key={c.id} className="category-row">
+      {groups.map((group, gi) => (
+        <section key={group.name || '\u0000none'} className="category-group-admin">
+          {group.name ? (
+            <div className="category-row group-row">
               <span className="row-move">
-                <button type="button" onClick={() => void move(i, -1)} disabled={busy || i === 0} aria-label={`Move ${c.name} up`}>
+                <button
+                  type="button"
+                  onClick={() => void moveGroup(gi, -1)}
+                  disabled={busy || gi === 0}
+                  aria-label={`Move group ${group.name} up`}
+                >
                   ↑
                 </button>
                 <button
                   type="button"
-                  onClick={() => void move(i, 1)}
-                  disabled={busy || i === categories.length - 1}
-                  aria-label={`Move ${c.name} down`}
+                  onClick={() => void moveGroup(gi, 1)}
+                  disabled={busy || gi === groups.length - 1 || !groups[gi + 1]?.name}
+                  aria-label={`Move group ${group.name} down`}
                 >
                   ↓
                 </button>
               </span>
-              <FillPicker
-                label={c.name}
-                color={draft.color}
-                gradientColor={draft.gradientColor}
-                onChange={(patch) => setDraft(c, patch)}
-              />
               <input
-                className="row-name"
-                value={draft.name}
-                onChange={(e) => setDraft(c, { name: e.target.value })}
-                onKeyDown={(e) => e.key === 'Enter' && dirty && void save(c)}
-                maxLength={50}
-                aria-label="Category name"
+                className="row-name group-name"
+                value={groupDraft(group.name)}
+                onChange={(e) => setGroupDrafts((d) => ({ ...d, [group.name]: e.target.value }))}
+                onKeyDown={(e) => e.key === 'Enter' && groupDraft(group.name) !== group.name && void renameGroup(group.name)}
+                maxLength={GROUP_MAX}
+                aria-label={`Name of group ${group.name}`}
               />
-              <span className="row-count">{counts.get(c.name) ?? 0}</span>
-              <input
-                className="row-keywords"
-                value={draft.keywords}
-                onChange={(e) => setDraft(c, { keywords: e.target.value })}
-                onKeyDown={(e) => e.key === 'Enter' && dirty && void save(c)}
-                maxLength={1000}
-                placeholder="Keywords, separated by commas"
-                aria-label={`${c.name} keywords`}
-              />
-              {dirty ? (
+              <span className="row-count">{group.categories.length} categories</span>
+              {groupDraft(group.name) !== group.name ? (
                 <>
-                  <button type="button" className="row-button" onClick={() => void save(c)} disabled={busy}>
-                    Save
+                  <button type="button" className="row-button" onClick={() => void renameGroup(group.name)} disabled={busy}>
+                    Rename
                   </button>
-                  <button type="button" className="row-button quiet" onClick={() => clearDraft(c.id)} disabled={busy}>
+                  <button type="button" className="row-button quiet" onClick={() => clearGroupDraft(group.name)} disabled={busy}>
                     Undo
                   </button>
                 </>
               ) : (
-                <button type="button" className="row-button danger" onClick={() => void remove(c)} disabled={busy}>
-                  Delete
+                <button type="button" className="row-button quiet" onClick={() => void ungroup(group.name)} disabled={busy}>
+                  Ungroup
                 </button>
               )}
-            </li>
-          );
-        })}
-      </ol>
+            </div>
+          ) : (
+            groupNames.length > 0 && <h3 className="group-row-plain">No group (shown last, under “More”)</h3>
+          )}
+
+          <ol className="category-list">
+            {group.categories.map((c, i) => {
+              const draft = draftFor(c);
+              const dirty = isDirty(c);
+              return (
+                <li key={c.id} className="category-row">
+                  <span className="row-move">
+                    <button
+                      type="button"
+                      onClick={() => void move(gi, i, -1)}
+                      disabled={busy || i === 0}
+                      aria-label={`Move ${c.name} up`}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void move(gi, i, 1)}
+                      disabled={busy || i === group.categories.length - 1}
+                      aria-label={`Move ${c.name} down`}
+                    >
+                      ↓
+                    </button>
+                  </span>
+                  <FillPicker
+                    label={c.name}
+                    color={draft.color}
+                    gradientColor={draft.gradientColor}
+                    onChange={(patch) => setDraft(c, patch)}
+                  />
+                  <input
+                    className="row-name"
+                    value={draft.name}
+                    onChange={(e) => setDraft(c, { name: e.target.value })}
+                    onKeyDown={(e) => e.key === 'Enter' && dirty && void save(c)}
+                    maxLength={50}
+                    aria-label="Category name"
+                  />
+                  <span className="row-count">{counts.get(c.name) ?? 0}</span>
+                  {groupPicker(group.name, (choice) => void changeGroup(c, choice), `${c.name} group`)}
+                  <input
+                    className="row-keywords"
+                    value={draft.keywords}
+                    onChange={(e) => setDraft(c, { keywords: e.target.value })}
+                    onKeyDown={(e) => e.key === 'Enter' && dirty && void save(c)}
+                    maxLength={1000}
+                    placeholder="Keywords, separated by commas"
+                    aria-label={`${c.name} keywords`}
+                  />
+                  {dirty ? (
+                    <>
+                      <button type="button" className="row-button" onClick={() => void save(c)} disabled={busy}>
+                        Save
+                      </button>
+                      <button type="button" className="row-button quiet" onClick={() => clearDraft(c.id)} disabled={busy}>
+                        Undo
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="row-button danger" onClick={() => void remove(c)} disabled={busy}>
+                      Delete
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ))}
 
       <form className="category-row add-row" onSubmit={add}>
         <span className="row-move" />
@@ -305,6 +478,15 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
           maxLength={50}
           aria-label="New category name"
         />
+        {groupPicker(
+          newGroup,
+          (choice) => {
+            if (choice !== NEW_GROUP) return setNewGroup(choice);
+            const name = normalizeGroup(window.prompt('Name of the new group:') ?? '').slice(0, GROUP_MAX);
+            if (name) setNewGroup(name);
+          },
+          'New category group',
+        )}
         <input
           className="row-keywords"
           value={newKeywords}
@@ -332,7 +514,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
               <button
                 type="button"
                 className="row-button"
-                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff', gradientColor: null, keywords: '' }, t))}
+                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff', gradientColor: null, keywords: '', group: '' }, t))}
                 disabled={busy}
               >
                 Add to list

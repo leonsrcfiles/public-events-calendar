@@ -17,6 +17,10 @@ public class Category
     // Position in the filter bar (lowest first).
     public int SortOrder { get; set; }
 
+    // The group it's shown under in the filter bar, e.g. "Who it's for" ('' = no group). One group per category;
+    // groups appear in the order of their first category. Spacing tidied, capitalization kept (EventLimits.NormalizeGroup).
+    public string Group { get; set; } = string.Empty;
+
     // Words the event bot looks for in a found event's title and description, e.g. "drag, drag king, queen".
     // Stored lowercase, comma-separated (see Services/Bot/CategoryKeywords.cs).
     public string Keywords { get; set; } = string.Empty;

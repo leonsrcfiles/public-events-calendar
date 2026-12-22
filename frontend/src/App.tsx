@@ -13,7 +13,14 @@ import { useAdmin } from './auth/adminContext';
 import { botApi, suggestionsApi, type Suggestion } from './api/bot';
 import { categoriesApi, type Category } from './api/categories';
 import { isWebUrl, locationsApi, sameLocation, type Location } from './api/locations';
-import { categoriesOf, categoryBackground, normalizeCategory, readableTextColor, type CategoryColors } from './categories';
+import {
+  categoriesOf,
+  categoryBackground,
+  groupCategories,
+  normalizeCategory,
+  readableTextColor,
+  type CategoryColors,
+} from './categories';
 import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm, type DayEvent } from './components/EventForm';
@@ -225,6 +232,9 @@ function App() {
 
   // The filter bar shows exactly the managed categories, in the order set in the admin portal.
   const categoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
+  // The same categories under their group headings (set in the admin portal); no groups = one plain list.
+  const categoryGroups = useMemo(() => groupCategories(categories), [categories]);
+  const hasGroups = categoryGroups.some((g) => g.name);
   // Events are painted with their category's color (or gradient); events without a listed
   // category keep their own color.
   const categoryByName = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories]);
@@ -272,6 +282,15 @@ function App() {
       setSelectedCategories((current) =>
         current.includes(name) ? current.filter((n) => n !== name) : [...current, name],
       );
+  }
+
+  // A group heading picks every category in the group, or, when they're all picked already, unpicks them.
+  function toggleGroup(names: string[]) {
+    setSelectedCategories((current) =>
+      names.every((n) => current.includes(n))
+        ? current.filter((n) => !names.includes(n))
+        : [...current, ...names.filter((n) => !current.includes(n))],
+    );
   }
 
   // Location filter choices: the listed locations (by name), plus any other location an event uses.
@@ -461,6 +480,32 @@ function App() {
     };
   }
 
+  // One filter button: "All events", or a category filled with its color like the tag in the event popup.
+  function categoryButton(category: string) {
+    const cat = categoryByName.get(category);
+    const active = category === ALL ? activeCategories.length === 0 : activeCategories.includes(category);
+    return (
+      <button
+        key={category}
+        className={`category-button ${cat ? 'is-colored' : ''} ${active ? 'active' : ''}`}
+        aria-pressed={active}
+        // Longhands, not the `background` shorthand, so the CSS background-origin fix still applies.
+        style={
+          cat
+            ? {
+                backgroundColor: cat.color,
+                backgroundImage: cat.gradientColor ? categoryBackground(cat) : 'none',
+                color: readableTextColor(cat),
+              }
+            : undefined
+        }
+        onClick={() => toggleCategory(category)}
+      >
+        {category}
+      </button>
+    );
+  }
+
   return (
     <div className="app">
       <header className="topbar">
@@ -540,33 +585,29 @@ function App() {
                     <span className="event-count">{filteredEvents.length} events</span>
                     <CurrentSeason />
                   </div>
-                  {/* One swipeable row on phones; on wider screens the buttons sit in the filter column/row as before. */}
+                  {/* Buttons under their group headings (a heading picks its whole group); no groups = one list. */}
                   <div className="category-buttons">
-                  {[ALL, ...categoryNames].map((category) => {
-                    const cat = categoryByName.get(category);
-                    const active = category === ALL ? activeCategories.length === 0 : activeCategories.includes(category);
-                    return (
-                      <button
-                        key={category}
-                        className={`category-button ${cat ? 'is-colored' : ''} ${active ? 'active' : ''}`}
-                        aria-pressed={active}
-                        // Each category is filled with its color, like the tag in the event popup.
-                        // Longhands, not the `background` shorthand, so the CSS background-origin fix still applies.
-                        style={
-                          cat
-                            ? {
-                                backgroundColor: cat.color,
-                                backgroundImage: cat.gradientColor ? categoryBackground(cat) : 'none',
-                                color: readableTextColor(cat),
-                              }
-                            : undefined
-                        }
-                        onClick={() => toggleCategory(category)}
-                      >
-                        {category}
-                      </button>
-                    );
-                  })}
+                    {categoryButton(ALL)}
+                    {categoryGroups.map((group) => {
+                      if (!hasGroups) return group.categories.map((c) => categoryButton(c.name));
+                      const names = group.categories.map((c) => c.name);
+                      const whole = names.every((n) => activeCategories.includes(n));
+                      const label = group.name || 'More';
+                      return (
+                        <div className="category-group" key={group.name || '\u0000more'}>
+                          <button
+                            type="button"
+                            className={`category-group-heading ${whole ? 'active' : ''}`}
+                            aria-pressed={whole}
+                            title={whole ? `Unpick everything in ${label}` : `Pick everything in ${label}`}
+                            onClick={() => toggleGroup(names)}
+                          >
+                            {label}
+                          </button>
+                          <div className="category-group-buttons">{names.map((name) => categoryButton(name))}</div>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <label className="location-filter">

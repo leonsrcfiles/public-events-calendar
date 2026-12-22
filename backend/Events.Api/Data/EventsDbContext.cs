@@ -36,6 +36,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         category.Property(c => c.Color).HasMaxLength(7).IsRequired();
         category.Property(c => c.GradientColor).HasMaxLength(7);
         category.Property(c => c.Keywords).HasMaxLength(Services.Bot.CategoryKeywords.MaxLength);
+        category.Property(c => c.Group).HasMaxLength(EventLimits.CategoryGroupMax).IsRequired();
         category.HasIndex(c => c.Name).IsUnique();
 
         var location = modelBuilder.Entity<Location>();
@@ -85,6 +86,7 @@ public static class EventLimits
     public const int DescriptionMax = 4000;
     public const int LocationMax = 300;
     public const int CategoryMax = 50;
+    public const int CategoryGroupMax = 40;
     // All of an event's category names, comma-separated (EventCategories.MaxPerEvent × CategoryMax, plus commas).
     public const int CategoriesMax = 700;
     public const int LocationNameMax = 100;
@@ -96,6 +98,14 @@ public static class EventLimits
     public static string NormalizeCategory(string? name) =>
         string.Join(' ', (name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .ToUpperInvariant();
+
+    // Category group names keep the admin's capitalization; only spacing is tidied ('' = no group).
+    public static string NormalizeGroup(string? name) =>
+        string.Join(' ', (name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    // Two group names are the same group when they match ignoring case and spacing.
+    public static bool SameGroup(string? a, string? b) =>
+        string.Equals(NormalizeGroup(a), NormalizeGroup(b), StringComparison.OrdinalIgnoreCase);
 
     // Location names keep the admin's capitalization; only spacing is tidied.
     public static string NormalizeLocation(string? name) =>

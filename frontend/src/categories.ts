@@ -40,3 +40,30 @@ export function readableTextColor({ color, gradientColor }: CategoryColors) {
   const onWhite = Math.min(...stops.map((l) => contrast(l, 1)));
   return onBlack >= onWhite ? '#000000' : '#ffffff';
 }
+
+/** Same rule as the API for group names: trimmed, single spaces, capitalization kept ('' = no group). */
+export const normalizeGroup = (name: string) => name.trim().split(/\s+/).filter(Boolean).join(' ');
+export const sameGroup = (a: string, b: string) => normalizeGroup(a).toLowerCase() === normalizeGroup(b).toLowerCase();
+
+export type CategoryGroup<T> = { name: string; categories: T[] };
+
+/**
+ * Categories (already in display order) sorted into their groups: groups in the order of their first category,
+ * categories without a group last (name ''). With no groups at all, one unnamed group holds everything.
+ */
+export function groupCategories<T extends { group?: string }>(categories: T[]): CategoryGroup<T>[] {
+  const groups: CategoryGroup<T>[] = [];
+  const ungrouped: T[] = [];
+  for (const c of categories) {
+    const name = normalizeGroup(c.group ?? '');
+    if (!name) {
+      ungrouped.push(c);
+      continue;
+    }
+    const group = groups.find((g) => sameGroup(g.name, name));
+    if (group) group.categories.push(c);
+    else groups.push({ name, categories: [c] });
+  }
+  if (ungrouped.length) groups.push({ name: '', categories: ungrouped });
+  return groups;
+}

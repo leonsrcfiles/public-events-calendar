@@ -42,6 +42,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
             GradientColor = request.NormalizedGradientColor,
             SortOrder = nextOrder,
             Keywords = request.NormalizedKeywords,
+            Group = await ExistingGroupSpellingAsync(request.Group, ct),
         };
         db.Categories.Add(category);
         await db.SaveChangesAsync(ct);
@@ -80,10 +81,34 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         category.GradientColor = request.NormalizedGradientColor;
         // Older clients don't send keywords: keep the ones already saved.
         if (request.Keywords is not null) category.Keywords = request.NormalizedKeywords;
+        // Older clients don't send a group: keep the saved one.
+        if (request.Group is not null) category.Group = await ExistingGroupSpellingAsync(request.Group, ct);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Category {OldName} updated to {Name} by {User}", oldName, name, CurrentUser());
 
         return Ok(CategoryResponse.From(category));
+    }
+
+    // Rename a group on every category in it; renaming to an existing group joins them. To = '' ungroups them.
+    [HttpPost("groups/rename")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public async Task<ActionResult<IEnumerable<CategoryResponse>>> RenameGroup(CategoryGroupRenameRequest request, CancellationToken ct)
+    {
+        var from = EventLimits.NormalizeGroup(request.From);
+        if (from.Length == 0) return BadRequestMessage("Pick the group to rename.");
+        var categories = await db.Categories.ToListAsync(ct);
+        var members = categories.Where(c => EventLimits.SameGroup(c.Group, from)).ToList();
+        if (members.Count == 0) return NotFound();
+
+        // Joining another group keeps that group's spelling.
+        var to = EventLimits.NormalizeGroup(request.To);
+        var existing = categories.FirstOrDefault(c => !members.Contains(c) && EventLimits.SameGroup(c.Group, to));
+        if (existing is not null) to = existing.Group;
+        foreach (var c in members) c.Group = to;
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Category group {From} renamed to {To} by {User}", from, to, CurrentUser());
+
+        return Ok(categories.OrderBy(c => c.SortOrder).ThenBy(c => c.Name).Select(CategoryResponse.From));
     }
 
     [HttpPut("order")]
@@ -160,6 +185,15 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
             category.Name, CurrentUser(), events.Count);
 
         return NoContent();
+    }
+
+    // A group name as stored: an existing group's spelling when it matches ignoring case, else tidied ('' = none).
+    private async Task<string> ExistingGroupSpellingAsync(string? group, CancellationToken ct)
+    {
+        var name = EventLimits.NormalizeGroup(group);
+        if (name.Length == 0) return string.Empty;
+        var groups = await db.Categories.Select(c => c.Group).Distinct().ToListAsync(ct);
+        return groups.FirstOrDefault(g => EventLimits.SameGroup(g, name)) ?? name;
     }
 
     // Events that have this category (as their color category or one of their others).

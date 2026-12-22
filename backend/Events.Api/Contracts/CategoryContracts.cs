@@ -5,9 +5,9 @@ using Events.Api.Services.Bot;
 
 namespace Events.Api.Contracts;
 
-public record CategoryResponse(int Id, string Name, string Color, string? GradientColor, int SortOrder, string Keywords)
+public record CategoryResponse(int Id, string Name, string Color, string? GradientColor, int SortOrder, string Keywords, string Group)
 {
-    public static CategoryResponse From(Category c) => new(c.Id, c.Name, c.Color, c.GradientColor, c.SortOrder, c.Keywords);
+    public static CategoryResponse From(Category c) => new(c.Id, c.Name, c.Color, c.GradientColor, c.SortOrder, c.Keywords, c.Group);
 }
 
 public class CategoryRequest : IValidatableObject
@@ -28,6 +28,10 @@ public class CategoryRequest : IValidatableObject
 
     public string NormalizedKeywords => CategoryKeywords.Normalize(Keywords);
 
+    // The group it's shown under ('' = none). Older clients don't send it: null keeps the saved group.
+    [StringLength(EventLimits.CategoryGroupMax)]
+    public string? Group { get; set; }
+
     // Lowercase hex, or null when there's no gradient.
     public string? NormalizedGradientColor =>
         string.IsNullOrWhiteSpace(GradientColor) ? null : GradientColor.Trim().ToLowerInvariant();
@@ -45,6 +49,16 @@ public class CategoryRequest : IValidatableObject
             yield return new ValidationResult("Category names can't contain commas.", [nameof(Name)]);
         }
     }
+}
+
+// Rename a group on all its categories (To = '' takes them all out of the group).
+public class CategoryGroupRenameRequest
+{
+    [Required(AllowEmptyStrings = true), StringLength(EventLimits.CategoryGroupMax)]
+    public string From { get; set; } = string.Empty;
+
+    [StringLength(EventLimits.CategoryGroupMax)]
+    public string To { get; set; } = string.Empty;
 }
 
 // Every category id, in the new display order.

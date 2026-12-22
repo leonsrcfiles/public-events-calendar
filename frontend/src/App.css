@@ -413,6 +413,59 @@
   box-shadow: 0 0 0 2px var(--ink-2), 0 0 0 4px var(--white);
 }
 
+/* Category groups (set in the admin portal): a small heading over its buttons. Tapping the heading picks the
+   whole group; it lights up while every category in it is picked. */
+.category-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.category-group-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.category-group-heading {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: none;
+  border-bottom: 1px dashed transparent;
+  background: transparent;
+  color: var(--smoke);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.category-group-heading:hover {
+  color: var(--white);
+  border-bottom-color: var(--smoke);
+}
+
+.category-group-heading.active {
+  color: var(--white);
+  border-bottom: 1px solid var(--white);
+}
+
+/* Filters in a row above the calendar: each group on its own wrapping row. */
+@media (max-width: 1100px) {
+  .category-group {
+    flex: 1 1 100%;
+    margin-top: 4px;
+  }
+
+  .category-group-buttons {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
 /* Location filter: a dropdown under the category buttons */
 .location-filter {
   display: flex;
@@ -1145,30 +1198,7 @@ div.color-field {
     padding: 10px;
   }
 
-  /* Stack the words on phones, each one sized to span the full width */
-  .marquee-title {
-    white-space: normal;
-    text-indent: 0;
-  }
-
-  .marquee-word {
-    display: block;
-    margin-left: -0.02em;
-  }
-
-  /* Each word's dot width from the font file, so it spans the full width */
-  .marquee-title > span:nth-child(1) .marquee-word {
-    font-size: calc(100cqw / 3.34); /* LEONS */
-    margin-left: -0.051em;
-  }
-
-  .marquee-title > span:nth-child(2) .marquee-word {
-    font-size: calc(100cqw / 3.44); /* QUEER */
-  }
-
-  .marquee-title > span:nth-child(3) .marquee-word {
-    font-size: calc(100cqw / 5.51); /* CALENDAR */
-  }
+  /* The title stays on one line on phones too, shrinking to span the width (rule above). */
 
   .hero-kicker {
     font-size: 9px;
@@ -1856,7 +1886,37 @@ div.color-field {
 
 /* Category keywords for the event bot: a wider panel, with the keywords box beside the name */
 .event-modal.wide:has(.categories-panel) {
-  max-width: 900px;
+  max-width: 1040px;
+}
+
+/* Category groups in the admin: a heading row (rename, move, ungroup) over its categories, which sit indented. */
+.category-group-admin {
+  margin-top: 14px;
+}
+
+.category-row.group-row {
+  border-bottom: 1px solid var(--smoke);
+}
+
+.category-row .row-name.group-name {
+  text-transform: none;
+  letter-spacing: 0.5px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.category-group-admin .category-list {
+  padding-left: 18px;
+}
+
+.category-manager .group-row-plain {
+  margin: 6px 0 2px;
+  color: var(--smoke);
+  font-size: 11px;
+}
+
+.category-row select.row-group {
+  flex: 0 1 150px;
 }
 
 .category-row .row-keywords {
@@ -2425,6 +2485,11 @@ div.color-field {
     gap: 6px;
     width: 100%;
     min-width: 0;
+  }
+
+  .category-group,
+  .category-group-buttons {
+    gap: 6px;
   }
 
   .category-buttons .category-button {
