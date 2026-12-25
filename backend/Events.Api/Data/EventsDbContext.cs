@@ -9,6 +9,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<Neighborhood> Neighborhoods => Set<Neighborhood>();
+    public DbSet<Tagline> Taglines => Set<Tagline>();
     public DbSet<EventSuggestion> EventSuggestions => Set<EventSuggestion>();
     public DbSet<ProcessedPost> ProcessedPosts => Set<ProcessedPost>();
     public DbSet<BotRun> BotRuns => Set<BotRun>();
@@ -50,6 +51,11 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         location.Property(l => l.EventsUrl).HasMaxLength(EventLimits.UrlMax);
         location.Property(l => l.Instagram).HasMaxLength(Services.Bot.InstagramHandle.MaxLength);
         location.Property(l => l.Neighborhood).HasMaxLength(EventLimits.NeighborhoodMax).IsRequired();
+
+        var tagline = modelBuilder.Entity<Tagline>();
+        tagline.ToTable("Taglines");
+        tagline.HasKey(t => t.Id);
+        tagline.Property(t => t.Text).HasMaxLength(EventLimits.TaglineMax).IsRequired();
 
         var neighborhood = modelBuilder.Entity<Neighborhood>();
         neighborhood.ToTable("Neighborhoods");
@@ -100,6 +106,7 @@ public static class EventLimits
     public const int CategoriesMax = 700;
     public const int LocationNameMax = 100;
     public const int NeighborhoodMax = 60;
+    public const int TaglineMax = 200;
     public const int UrlMax = 500;
     // Skipped dates of a repeating event: up to Series.MaxSkippedDates dates of 11 characters.
     public const int ExcludedDatesMax = 4000;

@@ -8,8 +8,9 @@ using Microsoft.Extensions.Options;
 
 namespace Events.Api.Services;
 
-// Writes what the public calendar shows (the same JSON as GET /api/events, /api/categories and /api/locations) to the
-// public blob container as data/events.json, data/categories.json and data/locations.json.
+// Writes what the public calendar shows (the same JSON as GET /api/events, /api/categories, /api/locations and
+// /api/taglines) to the public blob container as data/events.json, data/categories.json, data/locations.json and
+// data/taglines.json.
 // Visitors' browsers read these files instead of calling the API, so the API and the database (which pause when
 // idle to stay inside Azure's free allowances) only wake up for admins, the contact form and the daily bot.
 // Written after every successful admin change, when the API starts, and after the daily bot check.
@@ -66,12 +67,14 @@ public class PublicSnapshot(
         var events = await db.Events.AsNoTracking().OrderBy(e => e.Start).ToListAsync(ct);
         var categories = await db.Categories.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToListAsync(ct);
         var locations = await db.Locations.AsNoTracking().ToListAsync(ct);
+        var taglines = await db.Taglines.AsNoTracking().OrderBy(t => t.Id).ToListAsync(ct);
 
         var options = json.Value.JsonSerializerOptions;
         await UploadAsync("events.json", JsonSerializer.SerializeToUtf8Bytes(events.Select(EventResponse.From).ToList(), options), ct);
         await UploadAsync("categories.json", JsonSerializer.SerializeToUtf8Bytes(categories.Select(CategoryResponse.From).ToList(), options), ct);
         await UploadAsync("locations.json", JsonSerializer.SerializeToUtf8Bytes(
             locations.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).Select(LocationResponse.From).ToList(), options), ct);
+        await UploadAsync("taglines.json", JsonSerializer.SerializeToUtf8Bytes(taglines.Select(TaglineResponse.From).ToList(), options), ct);
 
         logger.LogInformation("Public calendar snapshot written: {Events} events, {Categories} categories, {Locations} locations",
             events.Count, categories.Count, locations.Count);

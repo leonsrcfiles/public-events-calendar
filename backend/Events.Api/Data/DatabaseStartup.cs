@@ -37,6 +37,7 @@ public sealed class DatabaseStartup(IServiceProvider services, IWebHostEnvironme
             RecurrenceSetup.Initialize(db);
             CategorySetup.Initialize(db, created);
             LocationSetup.Initialize(db, created);
+            TaglineSetup.Initialize(db, created);
             BotSetup.Initialize(db);
             // Again for EventSuggestions, in case BotSetup only just created that table on an older file.
             RecurrenceSetup.Initialize(db);

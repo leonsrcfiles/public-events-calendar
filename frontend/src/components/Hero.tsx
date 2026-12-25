@@ -7,7 +7,8 @@ const HEADER_IMAGE = "/header.jpg";
 
 const TITLE = "LEONS QUEER CALENDAR";
 
-export function Hero() {
+/** tagline: the line under the title (null while it loads: the banner keeps its height). */
+export function Hero({ tagline }: { tagline: string | null }) {
   return (
     <>
       <section className="hero" aria-label="Leons Queer Calendar">
@@ -27,7 +28,7 @@ export function Hero() {
         </div>
       </section>
 
-      <p className="hero-tagline">YOUR PRESENCE IS A GIFT. BE GENEROUS.</p>
+      <p className="hero-tagline">{tagline ?? '\u00a0'}</p>
     </>
   );
 }

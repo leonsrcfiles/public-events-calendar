@@ -25,6 +25,9 @@ import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm, type DayEvent } from './components/EventForm';
 import { LocationManager } from './components/LocationManager';
+import { TaglineManager } from './components/TaglineManager';
+import { taglinesApi, type Tagline } from './api/taglines';
+import { pickTagline, rememberedTagline } from './taglines';
 import { ReviewQueue } from './components/ReviewQueue';
 import { Hero } from './components/Hero';
 import { addDays, describeRecurrence, formatDay, occurrencesOf, seattleToday } from './recurrence';
@@ -129,6 +132,10 @@ function App() {
   const [managingCategories, setManagingCategories] = useState(false);
   const [locations, setLocations] = useState<Location[]>([]);
   const [managingLocations, setManagingLocations] = useState(false);
+  // Taglines (admin list) and the one this visitor sees: kept for the session and the day (see taglines.ts).
+  const [taglines, setTaglines] = useState<Tagline[]>([]);
+  const [managingTaglines, setManagingTaglines] = useState(false);
+  const [tagline, setTagline] = useState<string | null>(() => rememberedTagline(seattleToday()));
   // Events the bot found: the review panel, and how many are waiting (for the top bar).
   const [reviewing, setReviewing] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
@@ -191,6 +198,17 @@ function App() {
         if (!cancelled) setCategories(data);
       })
       .catch(() => {});
+    // The tagline under the title: this session's pick, or the original one if the list can't load.
+    taglinesApi
+      .list()
+      .then((data) => {
+        if (cancelled) return;
+        setTaglines(data);
+        setTagline(pickTagline(data.map((t) => t.text), seattleToday()));
+      })
+      .catch(() => {
+        if (!cancelled) setTagline((current) => current ?? pickTagline([], seattleToday()));
+      });
     // Locations add links and fill the event form's list; events still show their location without them.
     locationsApi
       .list()
@@ -540,6 +558,9 @@ function App() {
               <button className="link-button" onClick={() => setManagingCategories(true)}>
                 Categories
               </button>
+              <button className="link-button" onClick={() => setManagingTaglines(true)}>
+                Taglines
+              </button>
               <button className="link-button" onClick={() => setManagingLocations(true)}>
                 Locations
               </button>
@@ -569,7 +590,7 @@ function App() {
         </div>
       </header>
 
-      <Hero />
+      <Hero tagline={tagline} />
 
       {page === 'contact' && (
         <main className="main-content">
@@ -973,6 +994,23 @@ function App() {
               getAccessToken={admin.getAccessToken}
               onChanged={reloadCategoriesAndEvents}
               onClose={() => setManagingCategories(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      {managingTaglines && admin.isAdmin && (
+        <div className="modal-backdrop">
+          <div className="event-modal wide">
+            <TaglineManager
+              taglines={taglines}
+              getAccessToken={admin.getAccessToken}
+              onChanged={async () => {
+                const data = await taglinesApi.list();
+                setTaglines(data);
+                setTagline(pickTagline(data.map((t) => t.text), seattleToday()));
+              }}
+              onClose={() => setManagingTaglines(false)}
             />
           </div>
         </div>
