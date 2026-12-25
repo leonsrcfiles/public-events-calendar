@@ -209,27 +209,24 @@ a.public-label:focus-visible {
   text-shadow: var(--glow);
 }
 
-/* Title — the dots fill the header box edge to edge, measured from the Codystar font file:
-   - the visible dots of "LEONS QUEER CALENDAR" (stroke included) are 13.12em wide, so 100cqw / 13.12 spans the box;
-   - the L starts 0.051em in from the line start, which text-indent pulls back;
-   - the dots run from 0.78em above the baseline to 0.13em below (Q's tail), so line-height 0.94
-     leaves only ~0.03em above and below instead of the font's built-in spacing.
-   Codystar has no bold weight, so the white stroke fattens each dot to make it read bolder. */
+/* Title in Neuromax, filling the header box edge to edge. Measured in the browser from the font:
+   - the letters of "LEONS QUEER CALENDAR" are 9.94em wide (ink), so 100cqw / 9.95 spans the box;
+   - the L's ink starts 0.05em in from the line start, which text-indent pulls back;
+   - capitals are 0.7em tall and Q's tail goes 0.1em below the baseline.
+   A soft white glow instead of the old light-bulb dots. */
 .marquee-title {
   margin: 0;
   width: 100%;
   font-family: var(--font-lights);
   font-weight: 400;
-  font-size: calc(100cqw / 13.12);
+  font-size: calc(100cqw / 9.95);
   letter-spacing: 0;
-  -webkit-text-stroke: 0.02em #fff;
-  paint-order: stroke fill;
-  line-height: 0.94;
+  line-height: 1;
   white-space: nowrap;
   text-align: left;
-  text-indent: -0.051em;
+  text-indent: -0.05em;
   color: #fff;
-  text-shadow: var(--glow);
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.75), 0 0 18px rgba(255, 255, 255, 0.35);
 }
 
 /* Tagline — sits below the hero box, on the page background */
@@ -1222,13 +1219,13 @@ div.color-field {
   }
 
   /* Phones: two lines, "LEONS QUEER" over "CALENDAR", both at the size that makes "LEONS QUEER" span the width
-     (its dots are about 7.2em wide in Codystar: LEONS 3.34 + space + QUEER 3.44). */
+     (its letters are 5.38em wide in Neuromax). */
   .marquee-title {
-    white-space: normal;
+    white-space: nowrap; /* "LEONS QUEER" stays together; CALENDAR is a block, so it starts the second line */
     text-align: center;
     text-indent: 0;
-    font-size: calc(100cqw / 7.3);
-    line-height: 1.08;
+    font-size: calc(100cqw / 5.42);
+    line-height: 1.02;
   }
 
   .marquee-title > span:nth-child(3) {

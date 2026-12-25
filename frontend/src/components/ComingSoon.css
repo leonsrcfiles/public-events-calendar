@@ -31,9 +31,8 @@
   font-size: clamp(38px, 8.5vw, 104px);
   line-height: 1;
   color: var(--white);
-  -webkit-text-stroke: 0.02em #fff;
-  paint-order: stroke fill;
-  text-shadow: var(--glow);
+  /* Same soft glow as the banner title (Neuromax needs no stroke to read bold) */
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.75), 0 0 18px rgba(255, 255, 255, 0.35);
 }
 
 .coming-soon-title span {

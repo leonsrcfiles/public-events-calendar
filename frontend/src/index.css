@@ -1,3 +1,11 @@
+/* Neuromax ("Neuromax Cool Futuristic Gaming Logo", fontspace.com, freeware, non-commercial): the site's one font,
+   title included. Self-hosted, converted to WOFF2 (11 KB). It has one weight; bold text is synthesized by the browser. */
+@font-face {
+  font-family: 'Neuromax';
+  src: url('./assets/fonts/Neuromax.woff2') format('woff2');
+  font-display: swap;
+}
+
 :root {
   --ink: #000000;
   --ink-2: #000000;
@@ -10,8 +18,9 @@
   --ash: #6e6e6e;
   --danger: #ff5c5c;
 
-  --font-lights: 'Codystar', 'Monoton', cursive;
-  --font-sans: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif;
+  /* The banner title and everything else (Archivo stays as the fallback while Neuromax loads) */
+  --font-lights: 'Neuromax', 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Neuromax', 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif;
 
   --glow: 0 0 4px #fff, 0 0 10px #fff, 0 0 22px rgba(255, 255, 255, 0.75),
     0 0 44px rgba(255, 255, 255, 0.45);
