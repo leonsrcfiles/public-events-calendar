@@ -2739,6 +2739,51 @@ div.color-field {
   background: var(--yellow);
   color: var(--ink);
   font-weight: 400;
+  /* One line; a tagline too long for the screen scrolls by slowly (Hero.tsx measures it) */
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.tagline-track {
+  display: inline-flex;
+  gap: 4em;
+}
+
+.hero-tagline.is-scrolling {
+  text-align: left;
+}
+
+.hero-tagline.is-scrolling .tagline-track {
+  /* Moves one copy plus the gap, then starts over: the second copy is where the first began */
+  animation: tagline-scroll var(--tagline-seconds, 20s) linear infinite;
+}
+
+@keyframes tagline-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-50% - 2em));
+  }
+}
+
+/* People who've asked their device for less motion get the whole tagline, wrapped, and no scrolling */
+@media (prefers-reduced-motion: reduce) {
+  .hero-tagline {
+    white-space: normal;
+  }
+
+  .hero-tagline.is-scrolling {
+    text-align: center;
+  }
+
+  .hero-tagline.is-scrolling .tagline-track {
+    animation: none;
+  }
+
+  .hero-tagline.is-scrolling .tagline-track > [aria-hidden] {
+    display: none;
+  }
 }
 
 /* Top bar */
