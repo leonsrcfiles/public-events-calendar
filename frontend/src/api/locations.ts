@@ -12,9 +12,19 @@ export type Location = {
   eventsUrl: string;
   /** Instagram account the event bot reads (lowercase, no @), or ''. Optional: older snapshots don't have it. */
   instagram?: string;
+  /** The neighborhood it's in (one of the admin's Neighborhoods list), or ''. Optional: older snapshots don't have it. */
+  neighborhood?: string;
 };
 
-export type LocationInput = { name: string; address: string; url: string; eventsUrl: string; instagram: string };
+export type LocationInput = {
+  name: string;
+  address: string;
+  url: string;
+  eventsUrl: string;
+  instagram: string;
+  /** '' for none. */
+  neighborhood: string;
+};
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 

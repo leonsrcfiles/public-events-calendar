@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { CalendarEvent } from '../api/events';
 import { isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
+import { neighborhoodsApi, type Neighborhood } from '../api/neighborhoods';
 
 type Props = {
   locations: Location[];
@@ -11,10 +12,11 @@ type Props = {
   onClose: () => void;
 };
 
-type Draft = { name: string; address: string; url: string; eventsUrl: string; instagram: string };
+type Draft = { name: string; address: string; url: string; eventsUrl: string; instagram: string; neighborhood: string };
 
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
-const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '', instagram: '' };
+const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '' };
+const NEIGHBORHOOD_MAX = 60;
 
 export function LocationManager({ locations, events, getAccessToken, onChanged, onClose }: Props) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
@@ -22,6 +24,21 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The neighborhoods list (read from the API here, since only this panel uses it), names being edited, a new one.
+  const [neighborhoods, setNeighborhoods] = useState<Neighborhood[]>([]);
+  const [neighborhoodDrafts, setNeighborhoodDrafts] = useState<Record<number, string>>({});
+  const [newNeighborhood, setNewNeighborhood] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    neighborhoodsApi
+      .list()
+      .then((list) => !cancelled && setNeighborhoods(list))
+      .catch(() => !cancelled && setError("Couldn't load the neighborhoods."));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
@@ -59,7 +76,14 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
   }
 
   const draftFor = (l: Location): Draft =>
-    drafts[l.id] ?? { name: l.name, address: l.address, url: l.url, eventsUrl: l.eventsUrl, instagram: l.instagram ?? '' };
+    drafts[l.id] ?? {
+      name: l.name,
+      address: l.address,
+      url: l.url,
+      eventsUrl: l.eventsUrl,
+      instagram: l.instagram ?? '',
+      neighborhood: l.neighborhood ?? '',
+    };
   const isDirty = (l: Location) => {
     const d = draftFor(l);
     return (
@@ -67,7 +91,8 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       d.address.trim() !== l.address ||
       d.url.trim() !== l.url ||
       d.eventsUrl.trim() !== l.eventsUrl ||
-      (normalizeInstagram(d.instagram) ?? d.instagram) !== (l.instagram ?? '')
+      (normalizeInstagram(d.instagram) ?? d.instagram) !== (l.instagram ?? '') ||
+      d.neighborhood !== (l.neighborhood ?? '')
     );
   };
   const setDraft = (l: Location, patch: Partial<Draft>) =>
@@ -115,6 +140,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       url: draft.url.trim(),
       eventsUrl: draft.eventsUrl.trim(),
       instagram: normalizeInstagram(draft.instagram) ?? '',
+      neighborhood: draft.neighborhood,
     };
     if (await run((t) => locationsApi.update(l.id, input, t))) clearDraft(l.id);
   }
@@ -139,9 +165,69 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       url: newLocation.url.trim(),
       eventsUrl: newLocation.eventsUrl.trim(),
       instagram: normalizeInstagram(newLocation.instagram) ?? '',
+      neighborhood: newLocation.neighborhood,
     };
     if (await run((t) => locationsApi.create(input, t))) setNewLocation(EMPTY);
   }
+
+  // ── Neighborhoods ──
+  const inNeighborhood = (name: string) => locations.filter((l) => sameLocation(l.neighborhood ?? '', name)).length;
+  const neighborhoodDraft = (n: Neighborhood) => neighborhoodDrafts[n.id] ?? n.name;
+  const clearNeighborhoodDraft = (id: number) =>
+    setNeighborhoodDrafts((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+
+  // Neighborhood changes also reload the list (and locations, which follow a rename or delete).
+  async function runNeighborhoods(action: (token: string) => Promise<unknown>) {
+    const ok = await run(async (t) => {
+      await action(t);
+      setNeighborhoods(await neighborhoodsApi.list());
+    });
+    return ok;
+  }
+
+  async function addNeighborhood(e: FormEvent) {
+    e.preventDefault();
+    const name = normalizeLocation(newNeighborhood);
+    if (!name) return;
+    if (neighborhoods.some((n) => sameLocation(n.name, name))) {
+      setError(`There's already a neighborhood called ${name}.`);
+      return;
+    }
+    if (await runNeighborhoods((t) => neighborhoodsApi.create(name, t))) setNewNeighborhood('');
+  }
+
+  async function renameNeighborhood(n: Neighborhood) {
+    const name = normalizeLocation(neighborhoodDraft(n));
+    if (!name) {
+      setError('A neighborhood needs a name.');
+      return;
+    }
+    if (await runNeighborhoods((t) => neighborhoodsApi.update(n.id, name, t))) clearNeighborhoodDraft(n.id);
+  }
+
+  async function removeNeighborhood(n: Neighborhood) {
+    const used = inNeighborhood(n.name);
+    const note = used ? ` ${used} location${used === 1 ? '' : 's'} will be kept, without a neighborhood.` : '';
+    if (!window.confirm(`Delete ${n.name}?${note}`)) return;
+    if (await runNeighborhoods((t) => neighborhoodsApi.remove(n.id, t))) clearNeighborhoodDraft(n.id);
+  }
+
+  // A neighborhood picker: the list, plus a location's own value if it isn't listed any more.
+  const neighborhoodPicker = (value: string, onPick: (name: string) => void, label: string) => (
+    <select value={value} onChange={(e) => onPick(e.target.value)} aria-label={label}>
+      <option value="">None</option>
+      {value && !neighborhoods.some((n) => n.name === value) && <option value={value}>{value} (not in list)</option>}
+      {neighborhoods.map((n) => (
+        <option key={n.id} value={n.name}>
+          {n.name}
+        </option>
+      ))}
+    </select>
+  );
 
   async function mergeStray(name: string) {
     const into = locations.find((l) => String(l.id) === mergeTargets[name]);
@@ -165,6 +251,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       <div className="location-row location-head" aria-hidden="true">
         <span>Name</span>
         <span>Address (optional)</span>
+        <span>Neighborhood</span>
         <span>Link (optional)</span>
         <span>Events page (bot)</span>
         <span>Instagram (bot)</span>
@@ -194,6 +281,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
                 placeholder="Address"
                 aria-label={`${l.name} address`}
               />
+              {neighborhoodPicker(draft.neighborhood, (name) => setDraft(l, { neighborhood: name }), `${l.name} neighborhood`)}
               <span className="location-link">
                 <input
                   value={draft.url}
@@ -288,6 +376,11 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
           maxLength={300}
           aria-label="New location address"
         />
+        {neighborhoodPicker(
+          newLocation.neighborhood,
+          (name) => setNewLocation((d) => ({ ...d, neighborhood: name })),
+          'New location neighborhood',
+        )}
         <span className="location-link">
           <input
             value={newLocation.url}
@@ -323,6 +416,62 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
         </span>
       </form>
 
+      <div className="neighborhood-section">
+        <h3>Neighborhoods</h3>
+        <p className="manager-hint">
+          The neighborhoods a location can be in (pick one on its row above). Visitors don’t see these yet. Renaming a
+          neighborhood renames it on its locations; deleting one leaves its locations without a neighborhood.
+        </p>
+        <ul className="neighborhood-list">
+          {neighborhoods.map((n) => {
+            const draft = neighborhoodDraft(n);
+            const dirty = normalizeLocation(draft) !== n.name;
+            return (
+              <li key={n.id} className="category-row neighborhood-row">
+                <input
+                  className="row-name"
+                  value={draft}
+                  onChange={(e) => setNeighborhoodDrafts((d) => ({ ...d, [n.id]: e.target.value }))}
+                  onKeyDown={(e) => e.key === 'Enter' && dirty && void renameNeighborhood(n)}
+                  maxLength={NEIGHBORHOOD_MAX}
+                  aria-label={`Neighborhood ${n.name}`}
+                />
+                <span className="row-count" title="Locations in this neighborhood">
+                  {inNeighborhood(n.name)}
+                </span>
+                {dirty ? (
+                  <>
+                    <button type="button" className="row-button" onClick={() => void renameNeighborhood(n)} disabled={busy}>
+                      Save
+                    </button>
+                    <button type="button" className="row-button quiet" onClick={() => clearNeighborhoodDraft(n.id)} disabled={busy}>
+                      Undo
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="row-button danger" onClick={() => void removeNeighborhood(n)} disabled={busy}>
+                    Delete
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <form className="category-row neighborhood-row add-row" onSubmit={addNeighborhood}>
+          <input
+            className="row-name"
+            value={newNeighborhood}
+            onChange={(e) => setNewNeighborhood(e.target.value)}
+            placeholder="New neighborhood"
+            maxLength={NEIGHBORHOOD_MAX}
+            aria-label="New neighborhood name"
+          />
+          <button type="submit" className="row-button" disabled={busy || !normalizeLocation(newNeighborhood)}>
+            Add
+          </button>
+        </form>
+      </div>
+
       {strays.length > 0 && (
         <div className="stray-section">
           <h3>Not in the list</h3>
@@ -337,7 +486,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
               <button
                 type="button"
                 className="row-button"
-                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '', instagram: '' }, t))}
+                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '' }, t))}
                 disabled={busy}
               >
                 Add to list

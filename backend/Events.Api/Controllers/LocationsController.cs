@@ -31,6 +31,9 @@ public class LocationsController(EventsDbContext db, ILogger<LocationsController
         {
             return Conflict(new ProblemDetails { Title = $"There's already a location called {location.Name}." });
         }
+        var neighborhood = await ListedNeighborhoodAsync(request.Neighborhood, string.Empty, ct);
+        if (neighborhood is null) return BadRequestMessage("Pick a neighborhood from the list.");
+        location.Neighborhood = neighborhood;
 
         db.Locations.Add(location);
         await db.SaveChangesAsync(ct);
@@ -64,7 +67,11 @@ public class LocationsController(EventsDbContext db, ILogger<LocationsController
             }
         }
 
+        var neighborhood = await ListedNeighborhoodAsync(request.Neighborhood, location.Neighborhood, ct);
+        if (neighborhood is null) return BadRequestMessage("Pick a neighborhood from the list.");
+
         request.ApplyTo(location);
+        location.Neighborhood = neighborhood;
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Location {OldName} updated ({Name}) by {User}", oldName, newName, CurrentUser());
 
@@ -110,6 +117,17 @@ public class LocationsController(EventsDbContext db, ILogger<LocationsController
         logger.LogInformation("Location {Name} deleted by {User}", location.Name, CurrentUser());
 
         return NoContent();
+    }
+
+    // The neighborhood to save: the listed spelling of the one asked for, '' for none, the saved one when the request
+    // has none (older clients), or null when it isn't in the list.
+    private async Task<string?> ListedNeighborhoodAsync(string? requested, string saved, CancellationToken ct)
+    {
+        if (requested is null) return saved;
+        var name = EventLimits.NormalizeLocation(requested);
+        if (name.Length == 0) return string.Empty;
+        var listed = await db.Neighborhoods.AsNoTracking().Select(n => n.Name).ToListAsync(ct);
+        return listed.FirstOrDefault(n => EventLimits.SameLocation(n, name));
     }
 
     // The list is small, so match names in memory (ignoring case) rather than relying on database collation.

@@ -40,6 +40,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
             Name = name,
             Color = request.Color.ToLowerInvariant(),
             GradientColor = request.NormalizedGradientColor,
+            MiddleColor = request.MiddleColorToSave(null),
             SortOrder = nextOrder,
             Keywords = request.NormalizedKeywords,
             Group = await ExistingGroupSpellingAsync(request.Group, ct),
@@ -78,6 +79,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         var oldName = category.Name;
         category.Name = name;
         category.Color = color;
+        category.MiddleColor = request.MiddleColorToSave(category.MiddleColor);
         category.GradientColor = request.NormalizedGradientColor;
         // Older clients don't send keywords: keep the ones already saved.
         if (request.Keywords is not null) category.Keywords = request.NormalizedKeywords;

@@ -13,12 +13,21 @@ export function categoriesOf(event: { category: string; categories?: string[] })
   return [...new Set(names)];
 }
 
-/** The colors that paint a category: one color, or a gradient from `color` to `gradientColor`. */
-export type CategoryColors = { color: string; gradientColor?: string | null };
+/**
+ * The colors that paint a category: one color, a gradient from `color` to `gradientColor`, or a three-color
+ * gradient through `middleColor` (only used together with `gradientColor`).
+ */
+export type CategoryColors = { color: string; gradientColor?: string | null; middleColor?: string | null };
+
+/** The gradient's colors in order (just the one color when there's no gradient). */
+export const colorStops = ({ color, gradientColor, middleColor }: CategoryColors) =>
+  gradientColor ? [color, ...(middleColor ? [middleColor] : []), gradientColor] : [color];
 
 /** CSS `background` value for a category: a solid color or a left-to-right gradient. */
-export const categoryBackground = ({ color, gradientColor }: CategoryColors) =>
-  gradientColor ? `linear-gradient(90deg, ${color}, ${gradientColor})` : color;
+export const categoryBackground = (colors: CategoryColors) => {
+  const stops = colorStops(colors);
+  return stops.length > 1 ? `linear-gradient(90deg, ${stops.join(', ')})` : colors.color;
+};
 
 // WCAG relative luminance of a #rrggbb color.
 function luminance(hex: string) {
@@ -34,8 +43,8 @@ const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a
  * Black or white, whichever stays easier to read across the whole background
  * (for a gradient, the text has to work on both ends).
  */
-export function readableTextColor({ color, gradientColor }: CategoryColors) {
-  const stops = [color, gradientColor].filter((c): c is string => !!c).map(luminance);
+export function readableTextColor(colors: CategoryColors) {
+  const stops = colorStops(colors).map(luminance);
   const onBlack = Math.min(...stops.map((l) => contrast(l, 0)));
   const onWhite = Math.min(...stops.map((l) => contrast(l, 1)));
   return onBlack >= onWhite ? '#000000' : '#ffffff';

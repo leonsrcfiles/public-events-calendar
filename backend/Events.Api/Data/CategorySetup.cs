@@ -30,6 +30,7 @@ public static class CategorySetup
         EnsureGradientColumn(db);
         EnsureKeywordsColumn(db);
         EnsureGroupColumn(db);
+        EnsureMiddleColorColumn(db);
 
         // Seed only when the table is new, so deleting every category doesn't bring the defaults back.
         if ((databaseCreated || tableCreated) && !db.Categories.Any())
@@ -125,6 +126,24 @@ public static class CategorySetup
         db.Database.ExecuteSqlRaw(db.Database.IsSqlite()
             ? "ALTER TABLE \"Categories\" ADD COLUMN \"Group\" TEXT NOT NULL DEFAULT ''"
             : "ALTER TABLE [dbo].[Categories] ADD [Group] nvarchar(40) NOT NULL CONSTRAINT [DF_Categories_Group] DEFAULT N''");
+    }
+
+    // Categories tables made before three-color gradients have no MiddleColor column: add it (SQLite and Azure SQL).
+    private static void EnsureMiddleColorColumn(EventsDbContext db)
+    {
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = db.Database.IsSqlite()
+                ? "SELECT COUNT(*) FROM pragma_table_info('Categories') WHERE name = 'MiddleColor'"
+                : "SELECT CASE WHEN COL_LENGTH(N'dbo.Categories', N'MiddleColor') IS NULL THEN 0 ELSE 1 END";
+            if (Convert.ToInt64(cmd.ExecuteScalar()) > 0) return;
+        }
+
+        db.Database.ExecuteSqlRaw(db.Database.IsSqlite()
+            ? "ALTER TABLE \"Categories\" ADD COLUMN \"MiddleColor\" TEXT NULL"
+            : "ALTER TABLE [dbo].[Categories] ADD [MiddleColor] nvarchar(7) NULL");
     }
 
     // Categories tables made before gradients existed have no GradientColor column: add it.

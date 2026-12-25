@@ -21,4 +21,7 @@ public class Location
     // Its Instagram account name (lowercase, no "@"), or empty. The event bot reads its recent posts through
     // Instagram's Business Discovery API (only business/creator accounts that aren't age-restricted).
     public string Instagram { get; set; } = string.Empty;
+
+    // The neighborhood it's in, by name (one of the Neighborhoods list), or empty. Not shown to visitors yet.
+    public string Neighborhood { get; set; } = string.Empty;
 }

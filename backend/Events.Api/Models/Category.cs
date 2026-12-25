@@ -14,6 +14,9 @@ public class Category
     // Optional second color. When set, events in this category show a gradient from Color to GradientColor.
     public string? GradientColor { get; set; }
 
+    // Optional color in the middle of the gradient (Color → MiddleColor → GradientColor). Only used with a GradientColor.
+    public string? MiddleColor { get; set; }
+
     // Position in the filter bar (lowest first).
     public int SortOrder { get; set; }
 

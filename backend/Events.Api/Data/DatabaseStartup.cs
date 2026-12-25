@@ -31,6 +31,7 @@ public sealed class DatabaseStartup(IServiceProvider services, IWebHostEnvironme
             var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
             var created = await db.Database.EnsureCreatedAsync(ct);
             // Before anything reads whole Locations rows.
+            NeighborhoodSetup.Initialize(db);
             InstagramColumnSetup.Initialize(db);
             // Columns first: the other setup steps read whole Events rows, which fails while a mapped column is missing.
             RecurrenceSetup.Initialize(db);

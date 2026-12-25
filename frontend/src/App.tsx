@@ -516,7 +516,9 @@ function App() {
         </a>
 
         <nav className="top-nav">
-          <a href="#calendar">Calendar</a>
+          <a href="#calendar" aria-current={page === 'calendar' ? 'page' : undefined}>
+            Calendar
+          </a>
           <a href={CONTACT_HASH} aria-current={page === 'contact' ? 'page' : undefined}>
             Contact
           </a>
@@ -549,7 +551,11 @@ function App() {
               Sign out
             </button>
           )}
-          {!admin.account && <span className="public-label">Seattle</span>}
+          {!admin.account && (
+            <a className="public-label" href="https://en.wikipedia.org/wiki/Seattle" target="_blank" rel="noopener noreferrer">
+              Seattle
+            </a>
+          )}
         </div>
       </header>
 
@@ -583,7 +589,6 @@ function App() {
                 <nav className="category-filters" aria-label="Filter events by category and location">
                   <div className="calendar-meta">
                     <span className="event-count">{filteredEvents.length} events</span>
-                    <CurrentSeason />
                   </div>
                   {/* Buttons under their group headings (a heading picks its whole group); no groups = one list. */}
                   <div className="category-buttons">
@@ -631,6 +636,10 @@ function App() {
                   className={`calendar-main ${isListView ? 'is-list' : ''} ${viewType === 'dayGridWeek' ? 'is-week' : ''}`}
                 >
                   {loadError && <p className="empty-state">{loadError}</p>}
+                  {/* The astrological season sits right above the calendar (on phones, below the filters). */}
+                  <div className="calendar-season">
+                    <CurrentSeason />
+                  </div>
 
                   <FullCalendar
                     ref={calendarRef}

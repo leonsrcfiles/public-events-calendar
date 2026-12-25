@@ -36,6 +36,8 @@ public static class LocationSetup
     {
         var tableCreated = EnsureTable(db);
         var eventsUrlAdded = EnsureEventsUrlColumn(db);
+        // A Locations table made just now (old SQLite file) needs the Neighborhood column before it's read.
+        if (tableCreated) NeighborhoodSetup.Initialize(db);
 
         // Seed only when the table is new, so deleting every location doesn't bring the defaults back.
         if ((databaseCreated || tableCreated) && !db.Locations.Any())

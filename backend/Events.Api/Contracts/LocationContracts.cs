@@ -4,9 +4,9 @@ using Events.Api.Models;
 
 namespace Events.Api.Contracts;
 
-public record LocationResponse(int Id, string Name, string Address, string Url, string EventsUrl, string Instagram)
+public record LocationResponse(int Id, string Name, string Address, string Url, string EventsUrl, string Instagram, string Neighborhood)
 {
-    public static LocationResponse From(Location l) => new(l.Id, l.Name, l.Address, l.Url, l.EventsUrl, l.Instagram);
+    public static LocationResponse From(Location l) => new(l.Id, l.Name, l.Address, l.Url, l.EventsUrl, l.Instagram, l.Neighborhood);
 }
 
 public class LocationRequest : IValidatableObject
@@ -28,6 +28,10 @@ public class LocationRequest : IValidatableObject
     // Optional Instagram account the event bot reads ("ponyseattle", "@ponyseattle" or its profile link).
     [StringLength(EventLimits.UrlMax)]
     public string? Instagram { get; set; }
+
+    // Optional neighborhood, one of the Neighborhoods list ('' = none). Older clients don't send it: null keeps it.
+    [StringLength(EventLimits.NeighborhoodMax)]
+    public string? Neighborhood { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

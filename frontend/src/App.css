@@ -78,6 +78,23 @@
   font-size: 10px;
   letter-spacing: 3px;
   text-transform: uppercase;
+  text-decoration: none;
+  transition: border-color 0.2s, color 0.2s, text-shadow 0.2s;
+}
+
+/* "Seattle" quietly links to Seattle's Wikipedia page */
+a.public-label:hover,
+a.public-label:focus-visible {
+  border-color: var(--white);
+  color: var(--white);
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+}
+
+/* The astrological season: one line right above the calendar, on the right */
+.calendar-season {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
 }
 
 .link-button {
@@ -1145,7 +1162,7 @@ div.color-field {
 }
 
 @media (max-width: 600px) {
-  /* One line on phones: the name shrinks to fit instead of wrapping. */
+  /* Phones: the banner already shows the name, so the bar holds the tabs (left) and Admin / Seattle (right). */
   .topbar {
     padding: 0 12px;
     gap: 10px;
@@ -1153,20 +1170,6 @@ div.color-field {
   }
 
   .brand {
-    flex: 0 1 auto;
-    min-width: 0;
-    gap: 6px;
-    font-size: clamp(10px, 3.3vw, 14px);
-    letter-spacing: 0.1em;
-    white-space: nowrap;
-  }
-
-  .brand > span:not(.brand-mark) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .brand-mark {
     display: none;
   }
 
@@ -1190,15 +1193,47 @@ div.color-field {
     letter-spacing: 2px;
   }
 
+  /* The tabs, with room to tap (44px tall). */
   .top-nav {
-    display: none;
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .top-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 11px;
+    letter-spacing: 2px;
+  }
+
+  .top-nav a:first-child {
+    margin-left: -8px;
+  }
+
+  .top-nav a[aria-current='page'] {
+    color: var(--white);
   }
 
   .hero {
-    padding: 10px;
+    padding: 14px 10px 10px;
   }
 
-  /* The title stays on one line on phones too, shrinking to span the width (rule above). */
+  /* Phones: two lines, "LEONS QUEER" over "CALENDAR", both at the size that makes "LEONS QUEER" span the width
+     (its dots are about 7.2em wide in Codystar: LEONS 3.34 + space + QUEER 3.44). */
+  .marquee-title {
+    white-space: normal;
+    text-align: center;
+    text-indent: 0;
+    font-size: calc(100cqw / 7.3);
+    line-height: 1.08;
+  }
+
+  .marquee-title > span:nth-child(3) {
+    display: block;
+  }
 
   .hero-kicker {
     font-size: 9px;
@@ -1580,14 +1615,14 @@ div.color-field {
 
 /* ───────────── Locations ───────────── */
 
-/* Location manager: name | address | link | events page | Instagram | event count | actions */
+/* Location manager: name | address | neighborhood | link | events page | Instagram | event count | actions */
 .event-modal.wide:has(.location-manager) {
-  max-width: 1320px;
+  max-width: 1460px;
 }
 
 .location-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 0.9fr) 48px 128px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 0.9fr) 48px 128px;
   align-items: center;
   gap: 8px;
   padding: 6px 0;
@@ -1610,6 +1645,34 @@ div.color-field {
 
 .location-row .row-count {
   text-align: center;
+}
+
+.location-row select {
+  min-width: 0;
+  padding: 7px 8px;
+}
+
+/* Neighborhoods list under the locations: two columns of name | count | button */
+.neighborhood-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  column-gap: 24px;
+}
+
+.neighborhood-row .row-name {
+  text-transform: none;
+  letter-spacing: 0.3px;
+}
+
+.neighborhood-section .manager-hint {
+  margin-top: 0;
+}
+
+.neighborhood-section .add-row {
+  max-width: 400px;
 }
 
 .location-link {
@@ -2553,7 +2616,8 @@ div.color-field {
     margin: 0 12px;
   }
 
-  .calendar-panel .cal-toolbar {
+  .calendar-panel .cal-toolbar,
+  .calendar-season {
     padding: 0 12px;
   }
 

@@ -21,7 +21,7 @@ type Props = {
   onClose: () => void;
 };
 
-type Draft = { name: string; color: string; gradientColor: string | null; keywords: string };
+type Draft = { name: string; color: string; gradientColor: string | null; middleColor: string | null; keywords: string };
 
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
 
@@ -35,58 +35,71 @@ const flatten = (groups: CategoryGroup<Category>[]) => groups.flatMap((g) => g.c
 // Starting second color when a gradient is switched on.
 const DEFAULT_GRADIENT_END = '#ffffff';
 
+type FillPatch = { color?: string; gradientColor?: string | null; middleColor?: string | null };
+
 type FillPickerProps = {
   label: string;
   color: string;
   gradientColor: string | null;
-  onChange: (patch: { color?: string; gradientColor?: string | null }) => void;
+  middleColor: string | null;
+  onChange: (patch: FillPatch) => void;
 };
 
-/** One color, or two for a gradient, plus a preview of how events will look. */
-function FillPicker({ label, color, gradientColor, onChange }: FillPickerProps) {
+/**
+ * One, two or three colors (a gradient through them, left to right), plus a preview of how events will look.
+ * + adds a color at the end, × takes the last one away. Stored as color → middleColor → gradientColor.
+ */
+function FillPicker({ label, color, gradientColor, middleColor, onChange }: FillPickerProps) {
+  const middle = gradientColor ? middleColor : null;
+  // The colors as shown, left to right, and which stored field each one is.
+  const shown: { value: string; field: keyof FillPatch; name: string }[] = [
+    { value: color, field: 'color', name: gradientColor ? 'first' : '' },
+    ...(middle ? [{ value: middle, field: 'middleColor' as const, name: 'middle' }] : []),
+    ...(gradientColor ? [{ value: gradientColor, field: 'gradientColor' as const, name: 'last' }] : []),
+  ];
+  // + : one color → two (a new end); two → three (the old end becomes the middle, a new end is added).
+  const addColor = () =>
+    gradientColor ? onChange({ middleColor: gradientColor, gradientColor: DEFAULT_GRADIENT_END }) : onChange({ gradientColor: DEFAULT_GRADIENT_END });
+  // × : three → two (the middle becomes the end); two → one.
+  const removeColor = () =>
+    middle ? onChange({ gradientColor: middle, middleColor: null }) : onChange({ gradientColor: null, middleColor: null });
+  const colors = { color, gradientColor, middleColor: middle };
   return (
     <span className="fill-picker">
-      <input
-        type="color"
-        value={color}
-        onChange={(e) => onChange({ color: e.target.value })}
-        aria-label={gradientColor ? `${label} gradient start color` : `${label} color`}
-      />
-      {gradientColor ? (
-        <>
-          <input
-            type="color"
-            value={gradientColor}
-            onChange={(e) => onChange({ gradientColor: e.target.value })}
-            aria-label={`${label} gradient end color`}
-          />
-          <button
-            type="button"
-            className="fill-toggle"
-            onClick={() => onChange({ gradientColor: null })}
-            title="Use a single color"
-            aria-label={`Use a single color for ${label}`}
-          >
-            ×
-          </button>
-        </>
-      ) : (
+      {shown.map((c) => (
+        <input
+          key={c.field}
+          type="color"
+          value={c.value}
+          onChange={(e) => onChange({ [c.field]: e.target.value })}
+          aria-label={c.name ? `${label} gradient ${c.name} color` : `${label} color`}
+        />
+      ))}
+      {gradientColor && (
         <button
           type="button"
           className="fill-toggle"
-          onClick={() => onChange({ gradientColor: DEFAULT_GRADIENT_END })}
-          title="Make it a gradient"
-          aria-label={`Make ${label} a gradient`}
+          onClick={removeColor}
+          title={middle ? 'Use two colors' : 'Use a single color'}
+          aria-label={middle ? `Use two colors for ${label}` : `Use a single color for ${label}`}
+        >
+          ×
+        </button>
+      )}
+      {!middle && (
+        <button
+          type="button"
+          className="fill-toggle"
+          onClick={addColor}
+          title={gradientColor ? 'Add a third color' : 'Make it a gradient'}
+          aria-label={gradientColor ? `Add a third color to ${label}` : `Make ${label} a gradient`}
         >
           +
         </button>
       )}
       <span
         className="fill-preview"
-        style={{
-          background: categoryBackground({ color, gradientColor }),
-          color: readableTextColor({ color, gradientColor }),
-        }}
+        style={{ background: categoryBackground(colors), color: readableTextColor(colors) }}
         aria-hidden="true"
       >
         Aa
@@ -100,6 +113,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState('#ffffff');
   const [newGradient, setNewGradient] = useState<string | null>(null);
+  const [newMiddle, setNewMiddle] = useState<string | null>(null);
   const [newKeywords, setNewKeywords] = useState('');
   const [newGroup, setNewGroup] = useState('');
   // Group names being edited, by the group's current name.
@@ -149,13 +163,20 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
   }
 
   const draftFor = (c: Category): Draft =>
-    drafts[c.id] ?? { name: c.name, color: c.color, gradientColor: c.gradientColor ?? null, keywords: c.keywords ?? '' };
+    drafts[c.id] ?? {
+      name: c.name,
+      color: c.color,
+      gradientColor: c.gradientColor ?? null,
+      middleColor: c.gradientColor ? (c.middleColor ?? null) : null,
+      keywords: c.keywords ?? '',
+    };
   const isDirty = (c: Category) => {
     const d = draftFor(c);
     return (
       normalizeCategory(d.name) !== c.name ||
       d.color.toLowerCase() !== c.color.toLowerCase() ||
       (d.gradientColor?.toLowerCase() ?? null) !== (c.gradientColor?.toLowerCase() ?? null) ||
+      (d.middleColor?.toLowerCase() ?? null) !== ((c.gradientColor && c.middleColor?.toLowerCase()) || null) ||
       normalizeKeywords(d.keywords) !== (c.keywords ?? '')
     );
   };
@@ -193,6 +214,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       name,
       color: draft.color,
       gradientColor: draft.gradientColor,
+      middleColor: (draft.gradientColor && draft.middleColor) || '',
       keywords: normalizeKeywords(draft.keywords),
       group: c.group ?? '',
     };
@@ -251,7 +273,14 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       next.splice(at < 0 ? next.length : at, 0, { name: group, categories: [moved] });
     } else next.push({ name: '', categories: [moved] });
 
-    const input = { name: c.name, color: c.color, gradientColor: c.gradientColor ?? null, keywords: c.keywords ?? '', group };
+    const input = {
+      name: c.name,
+      color: c.color,
+      gradientColor: c.gradientColor ?? null,
+      middleColor: (c.gradientColor && c.middleColor) || '',
+      keywords: c.keywords ?? '',
+      group,
+    };
     await run(async (t) => {
       await categoriesApi.update(c.id, input, t);
       await categoriesApi.reorder(flatten(next), t);
@@ -303,11 +332,19 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       setError("Category names can't contain commas.");
       return;
     }
-    const input = { name, color: newColor, gradientColor: newGradient, keywords: normalizeKeywords(newKeywords), group: newGroup };
+    const input = {
+      name,
+      color: newColor,
+      gradientColor: newGradient,
+      middleColor: (newGradient && newMiddle) || '',
+      keywords: normalizeKeywords(newKeywords),
+      group: newGroup,
+    };
     if (await run((t) => categoriesApi.create(input, t))) {
       setNewName('');
       setNewColor('#ffffff');
       setNewGradient(null);
+      setNewMiddle(null);
       setNewKeywords('');
     }
   }
@@ -369,7 +406,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
                 maxLength={GROUP_MAX}
                 aria-label={`Name of group ${group.name}`}
               />
-              <span className="row-count">{group.categories.length} categories</span>
+              <span className="row-count">{group.categories.length} {group.categories.length === 1 ? 'category' : 'categories'}</span>
               {groupDraft(group.name) !== group.name ? (
                 <>
                   <button type="button" className="row-button" onClick={() => void renameGroup(group.name)} disabled={busy}>
@@ -417,6 +454,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
                     label={c.name}
                     color={draft.color}
                     gradientColor={draft.gradientColor}
+                    middleColor={draft.middleColor}
                     onChange={(patch) => setDraft(c, patch)}
                   />
                   <input
@@ -465,9 +503,11 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
           label="new category"
           color={newColor}
           gradientColor={newGradient}
+          middleColor={newMiddle}
           onChange={(patch) => {
             if (patch.color !== undefined) setNewColor(patch.color);
             if (patch.gradientColor !== undefined) setNewGradient(patch.gradientColor);
+            if (patch.middleColor !== undefined) setNewMiddle(patch.middleColor);
           }}
         />
         <input
@@ -514,7 +554,7 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
               <button
                 type="button"
                 className="row-button"
-                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff', gradientColor: null, keywords: '', group: '' }, t))}
+                onClick={() => void run((t) => categoriesApi.create({ name, color: '#ffffff', gradientColor: null, middleColor: '', keywords: '', group: '' }, t))}
                 disabled={busy}
               >
                 Add to list

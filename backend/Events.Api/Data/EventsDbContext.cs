@@ -8,6 +8,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
     public DbSet<CalendarEvent> Events => Set<CalendarEvent>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<Neighborhood> Neighborhoods => Set<Neighborhood>();
     public DbSet<EventSuggestion> EventSuggestions => Set<EventSuggestion>();
     public DbSet<ProcessedPost> ProcessedPosts => Set<ProcessedPost>();
     public DbSet<BotRun> BotRuns => Set<BotRun>();
@@ -35,6 +36,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         category.Property(c => c.Name).HasMaxLength(EventLimits.CategoryMax).IsRequired();
         category.Property(c => c.Color).HasMaxLength(7).IsRequired();
         category.Property(c => c.GradientColor).HasMaxLength(7);
+        category.Property(c => c.MiddleColor).HasMaxLength(7);
         category.Property(c => c.Keywords).HasMaxLength(Services.Bot.CategoryKeywords.MaxLength);
         category.Property(c => c.Group).HasMaxLength(EventLimits.CategoryGroupMax).IsRequired();
         category.HasIndex(c => c.Name).IsUnique();
@@ -47,6 +49,13 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         location.Property(l => l.Url).HasMaxLength(EventLimits.UrlMax);
         location.Property(l => l.EventsUrl).HasMaxLength(EventLimits.UrlMax);
         location.Property(l => l.Instagram).HasMaxLength(Services.Bot.InstagramHandle.MaxLength);
+        location.Property(l => l.Neighborhood).HasMaxLength(EventLimits.NeighborhoodMax).IsRequired();
+
+        var neighborhood = modelBuilder.Entity<Neighborhood>();
+        neighborhood.ToTable("Neighborhoods");
+        neighborhood.HasKey(n => n.Id);
+        neighborhood.Property(n => n.Name).HasMaxLength(EventLimits.NeighborhoodMax).IsRequired();
+        neighborhood.HasIndex(n => n.Name).IsUnique();
 
         // Event bot (see Services/Bot). Older SQLite files get these tables from BotSetup.
         var suggestion = modelBuilder.Entity<EventSuggestion>();
@@ -90,6 +99,7 @@ public static class EventLimits
     // All of an event's category names, comma-separated (EventCategories.MaxPerEvent × CategoryMax, plus commas).
     public const int CategoriesMax = 700;
     public const int LocationNameMax = 100;
+    public const int NeighborhoodMax = 60;
     public const int UrlMax = 500;
     // Skipped dates of a repeating event: up to Series.MaxSkippedDates dates of 11 characters.
     public const int ExcludedDatesMax = 4000;

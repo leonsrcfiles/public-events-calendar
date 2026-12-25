@@ -5,9 +5,10 @@ using Events.Api.Services.Bot;
 
 namespace Events.Api.Contracts;
 
-public record CategoryResponse(int Id, string Name, string Color, string? GradientColor, int SortOrder, string Keywords, string Group)
+public record CategoryResponse(int Id, string Name, string Color, string? GradientColor, int SortOrder, string Keywords, string Group, string? MiddleColor)
 {
-    public static CategoryResponse From(Category c) => new(c.Id, c.Name, c.Color, c.GradientColor, c.SortOrder, c.Keywords, c.Group);
+    public static CategoryResponse From(Category c) =>
+        new(c.Id, c.Name, c.Color, c.GradientColor, c.SortOrder, c.Keywords, c.Group, c.GradientColor is null ? null : c.MiddleColor);
 }
 
 public class CategoryRequest : IValidatableObject
@@ -35,6 +36,18 @@ public class CategoryRequest : IValidatableObject
     // Lowercase hex, or null when there's no gradient.
     public string? NormalizedGradientColor =>
         string.IsNullOrWhiteSpace(GradientColor) ? null : GradientColor.Trim().ToLowerInvariant();
+
+    // Optional middle color of a three-color gradient. Older clients don't send it (null keeps the saved one);
+    // '' takes it away.
+    [RegularExpression("^(#[0-9a-fA-F]{6})?$", ErrorMessage = "Middle color must be a hex value like #2563eb.")]
+    public string? MiddleColor { get; set; }
+
+    // The middle color to save, given the one saved now: none without a gradient.
+    public string? MiddleColorToSave(string? saved) =>
+        NormalizedGradientColor is null ? null
+        : MiddleColor is null ? saved
+        : MiddleColor.Trim().Length == 0 ? null
+        : MiddleColor.Trim().ToLowerInvariant();
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
