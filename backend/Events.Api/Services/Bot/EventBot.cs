@@ -114,11 +114,31 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         var run = await db.BotRuns.FirstAsync(r => r.Id == runId, ct);
         var log = new StringBuilder();
 
+        // Every log entry of this run (Instagram's and the image cleanup's too) carries the run's id, scope and trigger,
+        // so one query finds the whole run (docs/LOGS.md).
+        using var logScope = logger.BeginScope(new Dictionary<string, object>
+        {
+            ["BotRunId"] = runId,
+            ["BotRunScope"] = run.Scope,
+            ["BotRunTrigger"] = run.Trigger,
+        });
+        logger.LogInformation("Event bot run {RunId} started: {Scope} ({Trigger}{Extra})",
+            runId, run.Scope, run.Trigger, includeDismissed ? ", including dismissed events" : "");
+
+        // A line of the run's details (the "Details of the last check" text in To review), also logged.
         void Note(string line)
         {
             log.AppendLine(line);
             run.Log = log.ToString();
-            logger.LogInformation("Event bot: {Line}", line);
+            logger.LogInformation("Event bot run {RunId}: {Line}", runId, line);
+        }
+
+        // A line about something that went wrong: the same, but logged as a warning.
+        void Problem(string line)
+        {
+            log.AppendLine(line);
+            run.Log = log.ToString();
+            logger.LogWarning("Event bot run {RunId}: {Line}", runId, line);
         }
 
         try
@@ -187,13 +207,14 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 }
                 catch (InstagramException ex) when (ex.StopRun && !ct.IsCancellationRequested)
                 {
-                    Note($"{label}: {ex.Message} Stopped reading Instagram for this check.");
+                    Problem($"{label}: {ex.Message} Stopped reading Instagram for this check.");
                     run.Errors++;
                     instagramOff = true;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
-                    Note($"{label}: {Describe(ex)}");
+                    Problem($"{label}: {Describe(ex)}");
+                    logger.LogDebug(ex, "Event bot run {RunId}: {Label} failed", runId, label);
                     run.Errors++;
                 }
                 await db.SaveChangesAsync(ct);
@@ -478,6 +499,15 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
             run.FinishedUtc = DateTime.UtcNow;
             if (run.Log.Length > 8000) run.Log = run.Log[..8000];
             await db.SaveChangesAsync(CancellationToken.None);
+
+            // The run's result as To review shows it ("Last checked …: N pages read, N events found, N problems"),
+            // with the whole details text, in one entry. A warning when something went wrong.
+            var level = run.Errors > 0 ? LogLevel.Warning : LogLevel.Information;
+            logger.Log(level,
+                "Event bot run {RunId} finished: {Scope} ({Trigger}) in {Seconds:0}s: {PagesRead}, {EventsFound}{ProblemsText}. Details:\n{Details}",
+                runId, run.Scope, run.Trigger, (run.FinishedUtc.Value - run.StartedUtc).TotalSeconds,
+                Plural(run.PostsRead, "page") + " read", Plural(run.EventsFound, "event") + " found",
+                run.Errors > 0 ? $", {Plural(run.Errors, "problem")}" : "", run.Log.TrimEnd());
         }
     }
 

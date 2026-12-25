@@ -11,6 +11,22 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ---------- Logging ----------
+// In Azure, every console line becomes its own row in Log Analytics, so a multi-line entry (the message, then the
+// exception under it) was split into rows and the first one ("Failed to send contact message") said nothing.
+// Outside Development each entry is now ONE line of JSON: level, category, message, the full exception (inner
+// exceptions included) and its scopes, which carry the request's TraceId (the middle part of the "traceId" in error
+// responses) and path. Locally the readable multi-line console stays. Queries: docs/LOGS.md.
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Logging.AddJsonConsole(options =>
+    {
+        options.IncludeScopes = true;
+        options.UseUtcTimestamp = true;
+        options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+    });
+}
+
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();

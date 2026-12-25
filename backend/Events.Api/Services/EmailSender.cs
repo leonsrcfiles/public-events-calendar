@@ -55,14 +55,53 @@ public class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSender
         using var client = new MailKit.Net.Smtp.SmtpClient { Timeout = 30_000 };
         // Port 465 = TLS from the start; 587 (default) = STARTTLS.
         var security = _options.SmtpPort == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
-        await client.ConnectAsync(_options.SmtpHost, _options.SmtpPort, security, ct);
-        // Gmail shows app passwords in groups ("abcd efgh ijkl mnop"); the spaces aren't part of the password.
-        await client.AuthenticateAsync(_options.Username!.Trim(), _options.Password!.Replace(" ", ""), ct);
-        await client.SendAsync(mail, ct);
-        await client.DisconnectAsync(true, ct);
+        // Which step failed goes into the error, with the mail server's own reply (see EmailSendException).
+        var step = "connecting";
+        try
+        {
+            await client.ConnectAsync(_options.SmtpHost, _options.SmtpPort, security, ct);
+            step = "signing in";
+            // Gmail shows app passwords in groups ("abcd efgh ijkl mnop"); the spaces aren't part of the password.
+            await client.AuthenticateAsync(_options.Username!.Trim(), _options.Password!.Replace(" ", ""), ct);
+            step = "sending";
+            await client.SendAsync(mail, ct);
+            step = "disconnecting";
+            await client.DisconnectAsync(true, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new EmailSendException($"{_options.SmtpHost}:{_options.SmtpPort}", step, _options.Username!.Trim(), ex);
+        }
     }
 
     // Keep user text out of mail headers' line structure.
     private static string OneLine(string value) =>
         string.Join(' ', value.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+}
+
+// A failed send, with everything needed to fix it in one line of the log: the server, the step that failed
+// (connecting / signing in / sending), the account, the server's reply (SMTP status code and text) and, for the usual
+// Gmail replies, what to do. The visitor only ever sees a generic message.
+public class EmailSendException(string server, string step, string account, Exception inner)
+    : Exception($"Email to {server} failed while {step} (as {account}): {Describe(inner)}{Hint(inner)}", inner)
+{
+    public string Step { get; } = step;
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        MailKit.Net.Smtp.SmtpCommandException smtp =>
+            $"SMTP {(int)smtp.StatusCode} {smtp.StatusCode} ({smtp.ErrorCode}): {smtp.Message}",
+        _ => $"{ex.GetType().Name}: {ex.Message}" + (ex.InnerException is { } cause ? $" <- {cause.GetType().Name}: {cause.Message}" : ""),
+    };
+
+    // Gmail's common refusals, in plain words.
+    private static string Hint(Exception ex)
+    {
+        var text = ex.ToString();
+        if (text.Contains("5.7.8")) return " | Gmail didn't accept the username or app password: make a new app password and update EMAIL_PASSWORD.";
+        if (text.Contains("5.7.9")) return " | Gmail wants an app password, not the account's normal password.";
+        if (text.Contains("5.7.0") || text.Contains("5.7.14")) return " | Gmail blocked the sign-in: check the account's security alerts.";
+        if (ex is System.Net.Sockets.SocketException || ex.InnerException is System.Net.Sockets.SocketException) return " | Couldn't reach the mail server (network or port blocked).";
+        return "";
+    }
 }

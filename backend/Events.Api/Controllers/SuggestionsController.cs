@@ -83,6 +83,7 @@ public class SuggestionsController(
         suggestion.ReviewedUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         await ImageCleanup.DeleteIfUnusedAsync(db, images, suggestion.Image, logger, ct);
+        logger.LogInformation("Suggestion {SuggestionId} ({Title}) dismissed by {User}", id, suggestion.Title, CurrentUser());
 
         return NoContent();
     }

@@ -18,7 +18,8 @@ public class BotController(
     EventsDbContext db,
     EventBot bot,
     InstagramClient instagram,
-    IOptionsMonitor<EventBotOptions> options) : ControllerBase
+    IOptionsMonitor<EventBotOptions> options,
+    ILogger<BotController> logger) : ControllerBase
 {
     [HttpGet("status")]
     public async Task<ActionResult<BotStatusResponse>> Status(CancellationToken ct)
@@ -46,6 +47,8 @@ public class BotController(
 
         var run = await bot.StartAsync(request.LocationId, "manual", request.IncludeDismissed);
         if (run is null) return Conflict(new ProblemDetails { Title = "The bot is already checking. Wait for it to finish." });
+        logger.LogInformation("Event bot run {RunId} (\"Check now\": {Scope}) started by {User}", run.Id, run.Scope,
+            User.FindFirst("preferred_username")?.Value ?? User.FindFirst("oid")?.Value ?? "unknown");
         return Accepted(BotRunResponse.From(run));
     }
 }

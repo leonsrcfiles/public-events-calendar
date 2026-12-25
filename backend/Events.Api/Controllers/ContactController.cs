@@ -45,7 +45,9 @@ public class ContactController(IEmailSender email, IWebHostEnvironment env, ILog
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Failed to send contact message");
+            // The reason (step, server reply, hint) is in the message itself, so it shows even where only the
+            // message is read; the full exception is logged with it.
+            logger.LogError(ex, "Failed to send contact message: {Reason}", ex.Message);
             return Problem("We couldn't send your message. Please try again later.", statusCode: StatusCodes.Status502BadGateway);
         }
 
