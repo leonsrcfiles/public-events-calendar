@@ -339,10 +339,10 @@ function App() {
   const shownEvents = useMemo(() => expand(filteredEvents, addDays(range.from, -7), range.to), [filteredEvents, range]);
 
   const today = seattleToday();
-  // How far back visitors can look: the whole of last month on the month and week grids;
-  // the list starts today, so it never shows past events. Admins can still go back to fix old events.
+  // The list always starts today, so it never shows past events (for admins too). On the month and week grids,
+  // visitors can look back through the whole of last month; admins can go further back to fix old events.
   const firstOfLastMonth = addDays(today.slice(0, 8) + '01', -1).slice(0, 8) + '01';
-  const validRange = admin.isAdmin ? undefined : { start: isListView ? today : firstOfLastMonth };
+  const validRange = isListView ? { start: today } : admin.isAdmin ? undefined : { start: firstOfLastMonth };
   const upcomingEvents = expand(filteredEvents, addDays(today, -1), addDays(today, 400))
     .filter((event) => new Date(event.end ?? event.start) >= new Date())
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
@@ -370,6 +370,16 @@ function App() {
       const day = days.find((d) => (d.dataset.date ?? '') >= date) ?? days[days.length - 1];
       day?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
+  }
+
+  // "Delete" in the form of a found event: dismisses it (the bot won't suggest it again) and goes back to the list.
+  async function deleteSuggestion(s: Suggestion) {
+    const what = s.title ? `“${s.title}”` : 'this found event';
+    if (!window.confirm(`Delete ${what}? It leaves the review list, and the bot won’t suggest it again.`)) return;
+    await suggestionsApi.dismiss(s.id, await admin.getAccessToken());
+    setPendingCount((n) => Math.max(0, n - 1));
+    setForm(null);
+    setReviewing(true);
   }
 
   // The event form, filled in from an event the bot found.
@@ -1033,6 +1043,8 @@ function App() {
                 if (form.suggestion) setReviewing(true);
                 setForm(null);
               }}
+              // A found event can be deleted right from its form: it leaves the review list (same as Dismiss).
+              onDelete={form.suggestion ? () => deleteSuggestion(form.suggestion!) : undefined}
             />
           </div>
         </div>

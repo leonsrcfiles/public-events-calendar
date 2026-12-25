@@ -652,7 +652,8 @@ a.public-label:focus-visible {
 }
 
 .block-event-title {
-  font-weight: 600;
+  /* Regular weight: Neuromax has no bold, and the browser's fake bold looked too heavy in the small event boxes */
+  font-weight: 400;
 }
 
 .block-event-time {
@@ -2584,7 +2585,7 @@ div.color-field {
 
   .list-event-title {
     font-size: 17px;
-    font-weight: 600;
+    font-weight: 400;
     line-height: 1.25;
   }
 
@@ -2637,7 +2638,7 @@ div.color-field {
   }
 
   .block-event.is-compact .block-event-title {
-    font-weight: 600;
+    font-weight: 400;
     white-space: normal;
     overflow-wrap: anywhere;
     display: -webkit-box;

@@ -69,6 +69,8 @@ type Props = {
   excludeId?: string;
   onSave: (data: EventInputData) => Promise<void>;
   onCancel: () => void;
+  /** Shows a Delete button (left of Cancel); it asks for confirmation itself. Used for events the bot found. */
+  onDelete?: () => Promise<void>;
 };
 
 // "2026-12-19T21:30:00" → "9:30 PM"
@@ -118,6 +120,7 @@ export function EventForm({
   excludeId,
   onSave,
   onCancel,
+  onDelete,
 }: Props) {
   const base = event ?? draft;
   const [title, setTitle] = useState(base?.title ?? '');
@@ -295,6 +298,20 @@ export function EventForm({
   }, [zoomed]);
 
   const shape = image && imageShape?.image === image ? imageShape.shape : 'square';
+
+  // Delete (found events): the parent asks first, deletes and closes the form; errors stay on the form.
+  async function runDelete() {
+    if (!onDelete) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onDelete();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Delete failed.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -761,6 +778,11 @@ export function EventForm({
       {error && <p className="form-error">{error}</p>}
 
       <div className="form-actions">
+        {onDelete && (
+          <button type="button" className="danger-button" onClick={() => void runDelete()} disabled={saving}>
+            Delete
+          </button>
+        )}
         <button type="button" className="secondary-button" onClick={onCancel} disabled={saving}>
           Cancel
         </button>
