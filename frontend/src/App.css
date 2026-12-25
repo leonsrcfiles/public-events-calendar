@@ -251,13 +251,11 @@ a.public-label:focus-visible {
 
 .content-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  /* One column: the calendar full width, "Coming up" in its own panel below it (Dec 25, Leon's request) */
+  grid-template-columns: minmax(0, 1fr);
   gap: 28px;
-  /* Both panels share the row's height, so the calendar can fill its panel */
-  align-items: stretch;
 }
 
-/* "Coming up" keeps its own height; the calendar panel stretches to the row */
 .upcoming-panel {
   align-self: start;
 }
@@ -680,6 +678,19 @@ a.public-label:focus-visible {
 .upcoming-list {
   display: flex;
   flex-direction: column;
+}
+
+/* Wider screens: the upcoming events side by side, as many columns as fit (up to five) */
+@media (min-width: 901px) {
+  .upcoming-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    column-gap: 28px;
+  }
+
+  .upcoming-list .upcoming-event {
+    border-bottom: none;
+  }
 }
 
 .upcoming-event {
@@ -1153,11 +1164,6 @@ div.color-field {
 
 /* ───────────── Responsive ───────────── */
 
-@media (max-width: 900px) {
-  .content-grid {
-    grid-template-columns: 1fr;
-  }
-}
 
 @media (max-width: 600px) {
   /* Phones: the banner already shows the name, so the bar holds the tabs (left) and Admin / Seattle (right). */
