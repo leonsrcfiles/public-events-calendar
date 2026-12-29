@@ -467,7 +467,7 @@ a.public-label:focus-visible {
   border-bottom: 1px solid var(--white);
 }
 
-/* Filters in a row above the calendar: each group on its own wrapping row. */
+/* Filters in a row below the calendar: each group on its own wrapping row. */
 @media (max-width: 1100px) {
   .category-group {
     flex: 1 1 100%;
@@ -526,13 +526,14 @@ a.public-label:focus-visible {
   color: var(--white);
 }
 
-/* Not enough room for a side column: filters go back to a wrapping row above the calendar */
+/* Not enough room for a side column: the calendar comes first, filters in a wrapping row below it */
 @media (max-width: 1100px) {
   .calendar-layout {
     grid-template-columns: 1fr;
   }
 
   .category-filters {
+    order: 1; /* after the calendar */
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
@@ -2525,7 +2526,7 @@ div.color-field {
   white-space: nowrap;
 }
 
-/* Filters in a row above the calendar: count on the left, season on the right. */
+/* Filters in a row below the calendar. */
 @media (max-width: 1100px) {
   .calendar-meta {
     flex: 1 1 100%;
@@ -2554,7 +2555,7 @@ div.color-field {
   .category-filters {
     gap: 10px;
     min-width: 0;
-    padding: 0 12px;
+    padding: 0 12px 16px;
   }
 
   .category-buttons {

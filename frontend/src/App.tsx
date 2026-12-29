@@ -667,7 +667,7 @@ function App() {
                   className={`calendar-main ${isListView ? 'is-list' : ''} ${viewType === 'dayGridWeek' ? 'is-week' : ''}`}
                 >
                   {loadError && <p className="empty-state">{loadError}</p>}
-                  {/* The astrological season sits right above the calendar (on phones, below the filters). */}
+                  {/* The astrological season sits right above the calendar. */}
                   <div className="calendar-season">
                     <CurrentSeason />
                   </div>
