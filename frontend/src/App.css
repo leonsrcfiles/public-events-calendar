@@ -615,11 +615,6 @@ a.public-label:focus-visible {
   min-height: var(--cal-day-height) !important;
 }
 
-/* Week view is a single row of days: make it as tall as the month grid's five weeks */
-.calendar-panel .is-week .cal-day {
-  min-height: calc(5 * var(--cal-day-height)) !important;
-}
-
 .cal-dayhead {
   font-size: 10px;
   letter-spacing: 2.5px;
@@ -635,7 +630,7 @@ a.public-label:focus-visible {
   background-repeat: no-repeat;
 }
 
-/* Month/week event blocks: time + title on the first line, location on the line below */
+/* Month event blocks: time + title on the first line, location on the line below */
 .block-event {
   display: flex;
   flex-direction: column;
@@ -665,15 +660,6 @@ a.public-label:focus-visible {
 .block-event-location {
   font-size: 0.85em;
   opacity: 0.8;
-}
-
-/* Week view has room to spare: show the whole event name (and location), wrapping onto more lines */
-.is-week .block-event-title,
-.is-week .block-event-location {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 /* ───────────── Coming up list ───────────── */
@@ -2463,16 +2449,6 @@ div.color-field {
   stroke-width: 1;
 }
 
-.cal-dayhead-text {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.cal-dayhead .moon {
-  margin: 0 0 0 7px;
-}
-
 /* Moon and season-start sign share a day's top-left corner; the day number stays right. */
 .cal-day-marks {
   display: inline-flex;
@@ -2496,10 +2472,6 @@ div.color-field {
   color: var(--white);
   text-shadow: 0 0 4px rgba(255, 255, 255, 0.8);
   cursor: default;
-}
-
-.cal-dayhead .season-icon {
-  margin-left: 6px;
 }
 
 .calendar-meta {
@@ -2638,7 +2610,7 @@ div.color-field {
     padding: 0 12px;
   }
 
-  /* Month and week: titles small and wrapping (up to 3 lines in a month day), so they can be read. */
+  /* Month: titles small and wrapping (up to 3 lines), so they can be read. */
   .calendar-layout {
     --cal-day-height: 76px;
   }
@@ -2666,25 +2638,12 @@ div.color-field {
     line-clamp: 3;
   }
 
-  .is-week .block-event.is-compact .block-event-title {
-    display: block;
-  }
-
-  .is-week .block-event.is-compact {
-    font-size: 11px;
-  }
-
   .calendar-panel .cal-day {
     cursor: pointer;
   }
 
   .cal-dayhead {
     letter-spacing: 1px;
-  }
-
-  .cal-dayhead-date {
-    margin-left: 3px;
-    color: var(--white);
   }
 }
 

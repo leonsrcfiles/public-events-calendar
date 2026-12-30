@@ -66,11 +66,15 @@ type Page = 'calendar' | 'contact';
 const CONTACT_HASH = '#/contact';
 const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'contact' : 'calendar');
 
+// The list view: always today and the six days after it (see `views` on the calendar).
+const LIST_VIEW = 'listNext7';
+const LIST_DAYS = 7;
+
 // A calendar Date as YYYY-MM-DD in local time (FullCalendar gives local midnights).
 const toDateString = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-// Phones: the calendar runs edge to edge with small wrapping titles, so month and week can be read (see App.css).
+// Phones: the calendar runs edge to edge with small wrapping titles, so the month can be read (see App.css).
 const PHONE_QUERY = '(max-width: 600px)';
 const isPhoneNow = () => window.matchMedia(PHONE_QUERY).matches;
 function usePhone() {
@@ -145,7 +149,7 @@ function App() {
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedLocation, setSelectedLocation] = useState(ALL_LOCATIONS);
   const [selectedEvent, setSelectedEvent] = useState<Shown | null>(null);
-  // Current calendar view, so the list and week views can be sized to match the month grid.
+  // Current calendar view, so the list view can be sized to match the month grid.
   const isPhone = usePhone();
   const calendarRef = useRef<CalendarRef>(null);
   // Every visitor starts on the month grid (phones too); viewType is the view shown now.
@@ -357,10 +361,11 @@ function App() {
   const shownEvents = useMemo(() => expand(filteredEvents, addDays(range.from, -7), range.to), [filteredEvents, range]);
 
   const today = seattleToday();
-  // The list always starts today, so it never shows past events (for admins too). On the month and week grids,
-  // visitors can look back through the whole of last month; admins can go further back to fix old events.
+  // The list always shows the next 7 days, starting today (for admins too), whatever month was open.
+  const listEnd = addDays(today, LIST_DAYS); // the day after the last one shown
+  // On the month grid, visitors can look back through the whole of last month; admins can go further back to fix old events.
   const firstOfLastMonth = addDays(today.slice(0, 8) + '01', -1).slice(0, 8) + '01';
-  const validRange = isListView ? { start: today } : admin.isAdmin ? undefined : { start: firstOfLastMonth };
+  const validRange = admin.isAdmin ? undefined : { start: firstOfLastMonth };
   const upcomingEvents = expand(filteredEvents, addDays(today, -1), addDays(today, 400))
     .filter((event) => new Date(event.end ?? event.start) >= new Date())
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
@@ -375,14 +380,15 @@ function App() {
   function handleDateClick(info: DateClickInfo) {
     const date = info.dateStr.slice(0, 10);
     if (admin.isAdmin) setForm({ event: null, initialDate: date });
-    else if (isPhone) showDayInList(date);
+    else if (isPhone && date >= today && date < listEnd) showDayInList(date);
   }
 
   // Phones: a tapped day of the month grid (not an event) opens the list at that day (or the next day with events).
+  // Only for the 7 days the list shows; tapping other days does nothing.
   function showDayInList(date: string) {
     const api = calendarRef.current?.getApi();
     if (!api) return;
-    api.changeView('listMonth', date);
+    api.changeView(LIST_VIEW);
     window.setTimeout(() => {
       const days = [...document.querySelectorAll<HTMLElement>('.calendar-panel .is-list [data-date]')];
       const day = days.find((d) => (d.dataset.date ?? '') >= date) ?? days[days.length - 1];
@@ -664,7 +670,7 @@ function App() {
                 </nav>
 
                 <div
-                  className={`calendar-main ${isListView ? 'is-list' : ''} ${viewType === 'dayGridWeek' ? 'is-week' : ''}`}
+                  className={`calendar-main ${isListView ? 'is-list' : ''}`}
                 >
                   {loadError && <p className="empty-state">{loadError}</p>}
                   {/* The astrological season sits right above the calendar. */}
@@ -677,16 +683,14 @@ function App() {
                     plugins={[classicThemePlugin, dayGridPlugin, listPlugin, interactionPlugin]}
                     initialView={startView}
                     headerToolbar={{
-                      left: 'prev,next today',
+                      // The list is always the next 7 days, so there's nothing to page through.
+                      left: isListView ? '' : 'prev,next today',
                       center: 'title',
-                      right: 'listMonth,dayGridMonth,dayGridWeek',
+                      right: `${LIST_VIEW},dayGridMonth`,
                     }}
                     views={{
-                      // Week view shows every event (no "+more" link).
-                      dayGridWeek: { dayMaxEvents: false },
+                      [LIST_VIEW]: { type: 'list', visibleRange: { start: today, end: listEnd } },
                     }}
-                    // Week view runs Monday to Sunday; the month grid keeps Sunday first.
-                    firstDay={viewType === 'dayGridWeek' ? 1 : 0}
                     validRange={validRange}
                     events={shownEvents.map((e) => {
                       const colors = eventColors(e);
@@ -709,7 +713,7 @@ function App() {
                     // ending at 6am or later, it spans both days.
                     nextDayThreshold="06:00:00"
                     // List view: time, title, then the location in its own column.
-                    // Month/week: time and title, with the location on a line below.
+                    // Month: time and title, with the location on a line below.
                     eventContent={(arg) =>
                       isListView ? (
                         <span className="list-event">
@@ -740,22 +744,6 @@ function App() {
                     toolbarTitleClass="cal-title"
                     headerToolbarClass="cal-toolbar"
                     dayHeaderClass="cal-dayhead"
-                    dayHeaderContent={(arg) => {
-                      // The week view has no day numbers in its cells, so its moons go beside "MON 5".
-                      const moon = viewType === 'dayGridWeek' ? moons.get(toDateString(arg.date)) : undefined;
-                      const season = viewType === 'dayGridWeek' ? seasons.get(toDateString(arg.date)) : undefined;
-                      return (
-                        <span className="cal-dayhead-text">
-                          {arg.text}
-                          {/* Phones only get "M", "T"…: add the date so the week can be told apart. */}
-                          {viewType === 'dayGridWeek' && !/\d/.test(arg.text) && (
-                            <span className="cal-dayhead-date">{arg.date.getDate()}</span>
-                          )}
-                          {moon && <MoonIcon moon={moon} />}
-                          {season && <SeasonIcon start={season} />}
-                        </span>
-                      );
-                    }}
                     dayCellClass="cal-day"
                     dayCellTopInnerClass="cal-day-top"
                     dayCellTopContent={(arg) => {
