@@ -423,8 +423,10 @@ a.public-label:focus-visible {
   box-shadow: 0 0 16px rgba(255, 255, 255, 0.25);
 }
 
+/* Picked: a plain white outline right against the button */
 .category-button.is-colored.active {
-  box-shadow: 0 0 0 2px var(--ink-2), 0 0 0 4px var(--white);
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--white);
 }
 
 /* "All events": the pride flag as a gradient, left to right like the categories' */
@@ -432,18 +434,13 @@ a.public-label:focus-visible {
 .category-button.is-rainbow:hover {
   border-color: transparent;
   background: linear-gradient(90deg, #e40303, #ff8c00, #ffed00, #008026, #004cff, #732982) border-box no-repeat;
-  color: var(--white);
+  color: #000;
   font-weight: 700;
-  /* No single color reads on all six stripes, so the white text gets a black outline */
-  text-shadow: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, 1px 1px #000, -1px -1px #000, 1px -1px #000, -1px 1px #000;
 }
 
-.category-button.is-rainbow:hover {
-  box-shadow: 0 0 0 2px var(--white);
-}
-
+.category-button.is-rainbow:hover,
 .category-button.is-rainbow.active {
-  box-shadow: 0 0 0 2px var(--ink-2), 0 0 0 4px var(--white);
+  box-shadow: 0 0 0 2px var(--white);
 }
 
 /* It fades back with the others while a category is picked */
