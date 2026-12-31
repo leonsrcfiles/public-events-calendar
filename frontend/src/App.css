@@ -2626,9 +2626,14 @@ div.color-field {
     margin: 0 12px;
   }
 
-  .calendar-panel .cal-toolbar,
-  .calendar-season {
+  .calendar-panel .cal-toolbar {
     padding: 0 12px;
+  }
+
+  /* List/Month buttons on the left, the season on the right, on their own line under the month */
+  .cal-toolbar > :last-child {
+    flex: 1 1 100%;
+    justify-content: space-between;
   }
 
   /* Month: titles small and wrapping (up to 3 lines), so they can be read. */

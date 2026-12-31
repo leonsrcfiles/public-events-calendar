@@ -689,10 +689,12 @@ function App() {
                   className={`calendar-main ${isListView ? 'is-list' : ''}`}
                 >
                   {loadError && <p className="empty-state">{loadError}</p>}
-                  {/* The astrological season sits right above the calendar. */}
-                  <div className="calendar-season">
-                    <CurrentSeason />
-                  </div>
+                  {/* The astrological season sits right above the calendar (on phones: in its toolbar, under the month). */}
+                  {!isPhone && (
+                    <div className="calendar-season">
+                      <CurrentSeason />
+                    </div>
+                  )}
 
                   <FullCalendar
                     ref={calendarRef}
@@ -702,8 +704,9 @@ function App() {
                       // The list is always the next 7 days, so there's nothing to page through.
                       left: isListView ? '' : 'prev,next today',
                       center: 'title',
-                      right: `${LIST_VIEW},dayGridMonth`,
+                      right: `${LIST_VIEW},dayGridMonth${isPhone ? ' season' : ''}`,
                     }}
+                    toolbarElements={{ season: () => <CurrentSeason /> }}
                     views={{
                       [LIST_VIEW]: { type: 'list', visibleRange: { start: today, end: listEnd } },
                     }}
