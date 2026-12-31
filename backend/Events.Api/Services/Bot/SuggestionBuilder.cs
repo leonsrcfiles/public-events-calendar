@@ -34,6 +34,10 @@ public sealed partial record KnownEvent(
     [GeneratedRegex(@"[\p{L}\p{N}]+")]
     private static partial Regex Word();
 
+    // "SP 101: Intro to…": the code a class's title starts with.
+    [GeneratedRegex(@"^\s*(?<subject>[A-Z]{2,4})\s?(?<number>\d{3})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ClassCode();
+
     private static readonly HashSet<string> SmallWords =
         ["the", "a", "an", "at", "and", "of", "with", "w", "presents", "present", "night", "party", "feat", "ft"];
 
@@ -42,6 +46,13 @@ public sealed partial record KnownEvent(
 
     public static bool SimilarTitles(string a, string b)
     {
+        // Classes with different codes are different, however alike the rest is ("SP 101: Intro to VERA's Screen Print
+        // Studio" and "RS 101: Intro to VERA's Recording Studio" on the same evening).
+        var (ca, cb) = (ClassCode().Match(a), ClassCode().Match(b));
+        if (ca.Success && cb.Success
+            && (ca.Groups["number"].Value != cb.Groups["number"].Value
+                || !ca.Groups["subject"].Value.Equals(cb.Groups["subject"].Value, StringComparison.OrdinalIgnoreCase))) return false;
+
         var wa = Words(a);
         var wb = Words(b);
         if (wa.Length == 0 || wb.Length == 0) return false;

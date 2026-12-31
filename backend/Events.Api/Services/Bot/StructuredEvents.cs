@@ -14,6 +14,8 @@ namespace Events.Api.Services.Bot;
 //
 // Some sites (Massive included) give only a date ("Dec 10, 2026") in that data. When a page lists several events,
 // the time is then taken from the event's own card around the script (Massive: a hidden "Dec 10, 2026 8:00 PM").
+//
+// Classes count too: a schema.org Course with its dates in hasCourseInstance (Opendate, The Vera Project's classes).
 public static partial class StructuredEvents
 {
     private const int MaxDescription = 600;
@@ -73,7 +75,8 @@ public static partial class StructuredEvents
             var offer = FirstObject(data["offers"]);
             var link = Absolute(baseUri, Str(offer?["url"]) ?? Str(data["url"]));
 
-            var notes = new List<string> { "Read from the page's event data." };
+            var isClass = Str(data["@type"]) == CourseInstance;
+            var notes = new List<string> { isClass ? "Read from the class's own page." : "Read from the page's event data." };
             if (!timeStated) notes.Add("Time not stated (9 PM used).");
             if (Str(offer?["price"]) is { Length: > 0 } price
                 && decimal.TryParse(price, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) && amount > 0)
@@ -85,10 +88,15 @@ public static partial class StructuredEvents
             {
                 notes.Add("The site marks it as postponed.");
             }
+            if (isClass && Str(offer?["availability"]) is { } availability
+                && availability.EndsWith("SoldOut", StringComparison.OrdinalIgnoreCase))
+            {
+                notes.Add("The site marks it as sold out.");
+            }
 
             found.Add(new FoundEvent(
                 Title: title,
-                Venue: string.Empty,
+                Venue: isClass ? Clean(WebUtility.HtmlDecode(Str(FirstObject(data["location"])?["name"]))) : string.Empty,
                 Start: DateTime.SpecifyKind(start, DateTimeKind.Unspecified),
                 End: end is null ? null : DateTime.SpecifyKind(end.Value, DateTimeKind.Unspecified),
                 TimeStated: timeStated,
@@ -98,7 +106,8 @@ public static partial class StructuredEvents
                 Confidence: "high",
                 Notes: string.Join(' ', notes),
                 ImageUrl: Absolute(baseUri, ImageOf(data["image"])),
-                Link: link));
+                Link: link,
+                SeparateDates: isClass));
         }
         return found;
     }
@@ -116,11 +125,40 @@ public static partial class StructuredEvents
                 break;
             case JsonObject obj:
                 if (IsEvent(obj["@type"])) yield return obj;
+                else if (Str(obj["@type"]) is { } type && type[(type.LastIndexOf('/') + 1)..] == "Course")
+                {
+                    foreach (var e in ClassDates(obj)) yield return e;
+                }
                 else if (obj["@graph"] is { } graph)
                 {
                     foreach (var e in EventObjects(graph)) yield return e;
                 }
                 break;
+        }
+    }
+
+    private const string CourseInstance = "CourseInstance";
+
+    // A Course's dates, each as if it were an event: the date's own fields, with the course's name, text and picture.
+    private static IEnumerable<JsonObject> ClassDates(JsonObject course)
+    {
+        IEnumerable<JsonObject> dates = course["hasCourseInstance"] switch
+        {
+            JsonObject one => [one],
+            JsonArray several => several.OfType<JsonObject>(),
+            _ => [],
+        };
+        foreach (var date in dates)
+        {
+            var copy = new JsonObject();
+            foreach (var (key, value) in date) copy[key] = value?.DeepClone();
+            foreach (var key in new[] { "name", "description", "image" })
+            {
+                if (course[key] is { } value) copy[key] = value.DeepClone();
+            }
+            if (copy["url"] is null && course["url"] is { } url) copy["url"] = url.DeepClone();
+            copy["@type"] = CourseInstance;
+            yield return copy;
         }
     }
 

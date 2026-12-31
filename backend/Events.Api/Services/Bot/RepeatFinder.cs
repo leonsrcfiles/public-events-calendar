@@ -21,7 +21,7 @@ public static partial class RepeatFinder
         var replaced = new Dictionary<Candidate, Candidate?>(ReferenceEqualityComparer.Instance);
 
         var groups = candidates
-            .Where(c => c.Event.Recurrence.Length == 0)
+            .Where(c => c.Event.Recurrence.Length == 0 && !c.Event.SeparateDates)
             .GroupBy(c => (
                 Title: TitleKey(c.Event.Title),
                 Place: c.LocationName.Trim().ToUpperInvariant(),

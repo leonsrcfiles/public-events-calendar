@@ -562,6 +562,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
                 if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
                 if (unreadable > 0) parts.Add($"{unreadable} without event data");
+                if (links.Count > EventPageLinks.MaxPages) parts.Add($"only the first {EventPageLinks.MaxPages} pages were read");
                 return string.Join(", ", parts) + ".";
             }
 
@@ -703,7 +704,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                             : "the page's calendar feed");
                 }
 
-                // A list linking to its own event pages (like Quality Flea Center's).
+                // A list linking to its own event pages (like Quality Flea Center's), or class pages (like The Vera Project's).
                 var eventPages = EventPageLinks.Find(html, baseUri);
                 if (eventPages.Count > 0 && await CheckEventPagesAsync(page, eventPages) is { } fromEventPages)
                 {

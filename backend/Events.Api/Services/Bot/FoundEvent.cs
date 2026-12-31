@@ -9,6 +9,9 @@ public record PostImage(byte[] Bytes, string MediaType);
 /// <param name="ImageUrl">Flyer to download, or empty.</param>
 /// <param name="Link">The event's own page, or empty.</param>
 /// <param name="Recurrence">Repeat rule (see Services/Recurrence.cs) when the event repeats, or empty.</param>
+/// <param name="SeparateDates">
+/// Each date is signed up for on its own page (classes), so steady dates aren't folded into one repeating event.
+/// </param>
 public record FoundEvent(
     string Title,
     string Venue,
@@ -22,4 +25,5 @@ public record FoundEvent(
     string Notes,
     string ImageUrl = "",
     string Link = "",
-    string Recurrence = "");
+    string Recurrence = "",
+    bool SeparateDates = false);

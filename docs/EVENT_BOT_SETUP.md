@@ -147,6 +147,13 @@ When you're ready, paste these too:
 IMPACT EVENTS, TRANS NIGHT AT LINDAS, THE MERCURY and DIESEL didn't have an events page I could find, so add their
 events by hand. If a page loads its events with JavaScript, the bot may see no events there.
 
+## Classes (The Vera Project)
+
+The bot reads https://app.opendate.io/v/the-vera-project-3469/classes by opening each class's own page. Add
+"The Vera Project" under Locations, then add that address under **Sources** (rather than as the location's events page):
+a source has its own automatic categories and an **Add all** button. Each date stays its own event with its own sign-up
+link, even when the same class is held every month. Sold-out classes come in too, with a note.
+
 ## Settings (`EventBot` in appsettings.json)
 
 | Setting | Default | |
@@ -168,7 +175,8 @@ hand only) rather than `DailyEnabled`.
   Calendar link, in UTC). If it lists regular nights in sentences, `RegularNights` turns each into a repeating event
   (SourceKey `regular-nights`, no per-event link). If it has schema.org Event data (`<script type="application/ld+json">`),
   `StructuredEvents` reads it (SourceKey `schema-event`, link = the ticket URL). If it links to Partiful events, `PartifulEvents` fetches each
-  (up to 40, 300 ms apart) and reads `__NEXT_DATA__` (SourceKey `partiful`, link = the Partiful page). An EventsCalendar.co widget is read from its feed (`EventsCalendarFeed`). Otherwise the check reports
+  (up to 40, 300 ms apart) and reads `__NEXT_DATA__` (SourceKey `partiful`, link = the Partiful page). A list linking to its own
+  `/event(s)/…` or `/class(es)/…` pages (`EventPageLinks`, up to 60) has each page's Event or Course data read. An EventsCalendar.co widget is read from its feed (`EventsCalendarFeed`). Otherwise the check reports
   that the page can't be read. `SuggestionBuilder` saves new events as `EventSuggestions`.
 - Claude (AI) reading of other pages and "Paste a post" were removed on Dec 16, 2026.
 - Instagram: `InstagramClient` calls Business Discovery (`GET /{own-ig-id}?fields=business_discovery.username(x){media…}`,
