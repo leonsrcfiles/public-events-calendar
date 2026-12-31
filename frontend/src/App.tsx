@@ -707,6 +707,8 @@ function App() {
                       right: `${LIST_VIEW},dayGridMonth${isPhone ? ' season' : ''}`,
                     }}
                     toolbarElements={{ season: () => <CurrentSeason /> }}
+                    // The 7-day list is called "Week" on its button.
+                    buttons={{ [LIST_VIEW]: { text: 'Week' } }}
                     views={{
                       [LIST_VIEW]: { type: 'list', visibleRange: { start: today, end: listEnd } },
                     }}
