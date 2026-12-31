@@ -72,6 +72,7 @@ type FormState = { event: CalendarEvent | null; initialDate?: string; suggestion
 type Page = 'calendar' | 'contact';
 // The page title from index.html, for the calendar.
 const CALENDAR_TITLE = document.title;
+const HAS_EVENT_PAGES = import.meta.env.PROD && import.meta.env.VITE_COMING_SOON !== 'true';
 const CONTACT_HASH = '#/contact';
 const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'contact' : 'calendar');
 
@@ -945,7 +946,13 @@ function App() {
 
       <footer className="footer">
         <span className="footer-brand">Leons Queer Calendar</span>
-      
+        {/* Pages made when the live site is built (see seo/): this is how search engines get to them. */}
+        {HAS_EVENT_PAGES && (
+          <nav className="footer-links" aria-label="More ways to browse">
+            <a href="/events/">All events</a>
+            <a href="/this-weekend/">This weekend</a>
+          </nav>
+        )}
         <span>Seattle, WA</span>
       </footer>
 

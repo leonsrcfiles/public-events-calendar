@@ -110,6 +110,15 @@ optionally the [GitHub CLI](https://cli.github.com/). Run everything from the re
 - **Schema changes:** the app creates its tables when the database is empty (`EnsureCreated`), but it won't add
   new columns to an existing Azure SQL database. Before changing a model, switch to EF Core migrations.
 
+## Search engines
+
+- When the live site is built, `frontend/seo` makes a page per event (`/events/...`), per venue and per category, plus
+  `/events/`, `/this-weekend/` and the sitemap, from the published calendar. Nothing is made in coming-soon mode.
+- `.github/workflows/refresh-pages.yml` rebuilds them every morning. To do it now: Actions > Refresh event pages > Run
+  workflow. A new event is on the calendar at once, but gets its page at the next refresh or deploy.
+- After launch: add the site to Search Console (step 9 above) and submit the sitemap once. Google's Rich Results Test
+  (https://search.google.com/test/rich-results) shows whether an event's page is read correctly.
+
 ## Floods and attacks (DDoS)
 
 What protects the site already:

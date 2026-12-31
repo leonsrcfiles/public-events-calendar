@@ -810,6 +810,16 @@ button.location-filter-label:focus-visible {
   text-transform: uppercase;
 }
 
+.footer-links {
+  display: flex;
+  gap: 20px;
+}
+
+.footer-links a {
+  color: var(--paper);
+  text-underline-offset: 3px;
+}
+
 /* ───────────── Modals ───────────── */
 
 .modal-backdrop {

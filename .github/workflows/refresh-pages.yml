@@ -1,0 +1,98 @@
+# Rebuilds the site every morning so its pages for search engines (frontend/seo) match the calendar: new events get a
+# page, "this weekend" moves on. Only the site is uploaded: the API, database and infrastructure aren't touched.
+# Does nothing while the site is in coming-soon mode. By hand: Actions > Refresh event pages > Run workflow.
+name: Refresh event pages
+
+on:
+  schedule:
+    - cron: '17 12 * * *' # UTC: 4:17 AM in Seattle in winter, 5:17 in summer
+  workflow_dispatch:
+
+# Never at the same time as a deploy.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: rg-lqc-prod
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is the site launched?
+        id: launched
+        run: |
+          if grep -q '^VITE_COMING_SOON=true' frontend/.env.production; then
+            echo "Coming-soon mode: nothing to refresh."
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: azure/login@v2
+        if: steps.launched.outputs.yes
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # The addresses the last deploy made (see deploy.yml).
+      - name: Read the deployment
+        id: infra
+        if: steps.launched.outputs.yes
+        run: |
+          outputs=$(az deployment group show --resource-group "$RESOURCE_GROUP" --name main \
+            --query properties.outputs --output json)
+          {
+            echo "site=$(jq -r .staticWebAppName.value <<<"$outputs")"
+            echo "api_url=$(jq -r .apiUrl.value <<<"$outputs")"
+            echo "public_data_url=$(jq -r .publicDataUrl.value <<<"$outputs")"
+            echo "entra_tenant_id=$(jq -r .entraTenantId.value <<<"$outputs")"
+            echo "entra_client_id=$(jq -r .entraClientId.value <<<"$outputs")"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.launched.outputs.yes
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Same settings as in deploy.yml.
+      - name: Build site
+        if: steps.launched.outputs.yes
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ steps.infra.outputs.api_url }}
+          VITE_PUBLIC_DATA_URL: ${{ steps.infra.outputs.public_data_url }}
+          VITE_AZURE_TENANT_ID: ${{ steps.infra.outputs.entra_tenant_id }}
+          VITE_AZURE_CLIENT_ID: ${{ steps.infra.outputs.entra_client_id }}
+          VITE_API_SCOPE: api://${{ steps.infra.outputs.entra_client_id }}/Events.Manage
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Get the site's deployment token
+        id: token
+        if: steps.launched.outputs.yes
+        run: |
+          token=$(az staticwebapp secrets list --name "${{ steps.infra.outputs.site }}" \
+            --resource-group "$RESOURCE_GROUP" --query properties.apiKey --output tsv)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Upload site
+        if: steps.launched.outputs.yes
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.token.outputs.token }}
+          action: upload
+          app_location: frontend/dist
+          output_location: ''
+          skip_app_build: true
+          skip_api_build: true
