@@ -32,7 +32,7 @@ param useR2 = true
 param r2AccountId = '3b6766fc08d6c3a0609fbeb74ac44682'
 param r2Bucket = 'lqc-prod-public'
 param r2PublicUrl = 'https://files.leonsqueercalendar.com'
-param azureFilesPublic = true
+param azureFilesPublic = false
 param r2AccessKeyId = readEnvironmentVariable('R2_ACCESS_KEY_ID', '')
 param r2SecretAccessKey = readEnvironmentVariable('R2_SECRET_ACCESS_KEY', '')
 
