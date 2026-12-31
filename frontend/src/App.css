@@ -704,7 +704,7 @@ button.location-filter-label:focus-visible {
   --fc-classic-muted: rgba(255, 255, 255, 0.06);
   --fc-classic-strong: rgba(255, 255, 255, 0.12);
   --fc-classic-foreground: var(--paper);
-  --fc-classic-faint-foreground: #4a4a4a;
+  --fc-classic-faint-foreground: #7a7a7a;
   --fc-classic-muted-foreground: var(--smoke);
   --fc-classic-border: var(--line);
   --fc-classic-strong-border: #555;
@@ -838,6 +838,12 @@ button.location-filter-label:focus-visible {
   overflow-y: auto;
 }
 
+/* The window itself gets the keyboard focus when it opens: keep its own thin outline, not the dashed one */
+.event-modal:focus {
+  outline: 1px solid var(--line);
+  outline-offset: 6px;
+}
+
 .modal-close {
   position: absolute;
   top: 10px;
@@ -933,6 +939,15 @@ button.location-filter-label:focus-visible {
   padding: 2vmin;
   background: rgba(0, 0, 0, 0.94);
   cursor: zoom-out;
+}
+
+.image-lightbox > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  outline: none;
 }
 
 .image-lightbox img {
@@ -2831,7 +2846,7 @@ div.color-field {
 
   .block-event.is-compact {
     padding: 1px 2px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.2;
     letter-spacing: 0;
   }

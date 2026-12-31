@@ -24,6 +24,7 @@ import {
 } from './categories';
 import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
+import { Dialog } from './components/Dialog';
 import { EventForm, type DayEvent } from './components/EventForm';
 import { LocationManager } from './components/LocationManager';
 import { LocationFilter, pickedNames, type PlaceGroup } from './components/LocationFilter';
@@ -69,6 +70,8 @@ const unknownTime = (event: CalendarEvent) => (event.image ? 'See flyer for time
 type FormState = { event: CalendarEvent | null; initialDate?: string; suggestion?: Suggestion; detach?: Shown } | null;
 
 type Page = 'calendar' | 'contact';
+// The page title from index.html, for the calendar.
+const CALENDAR_TITLE = document.title;
 const CONTACT_HASH = '#/contact';
 const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'contact' : 'calendar');
 
@@ -196,15 +199,6 @@ function App() {
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [imageShape, setImageShape] = useState<{ image: string; shape: ImageShape } | null>(null);
 
-  // Escape closes the full-screen image.
-  useEffect(() => {
-    if (!zoomedImage) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZoomedImage(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [zoomedImage]);
   const [form, setForm] = useState<FormState>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [page, setPage] = useState<Page>(pageFromHash);
@@ -220,6 +214,10 @@ function App() {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  useEffect(() => {
+    document.title = page === 'contact' ? 'Contact – Leons Queer Calendar' : CALENDAR_TITLE;
+  }, [page]);
 
   // After switching pages, jump to the requested section (e.g. #calendar) or the top.
   useEffect(() => {
@@ -602,6 +600,12 @@ function App() {
     });
   }
 
+  // What screen readers say for an event on the calendar, in place of the shortened text people see ("9p").
+  function spokenEvent(e: Shown) {
+    const when = e.timeUnknown ? `${formatDay(e.start.slice(0, 10))}, ${unknownTime(e)}` : formatEventDate(e.start);
+    return [e.title, when, e.location, categoriesOf(e).join(', ')].filter(Boolean).join('. ');
+  }
+
   // One filter button: "All events", or a category filled with its color like the tag in the event popup.
   function categoryButton(category: string) {
     const cat = categoryByName.get(category);
@@ -630,6 +634,18 @@ function App() {
 
   return (
     <div className="app">
+      {/* The first Tab press: past the menu and all the filters. Shows only while it has the keyboard focus. */}
+      <a
+        className="skip-link"
+        href="#main-start"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('main-start')?.focus();
+        }}
+      >
+        {page === 'contact' ? 'Skip to the contact form' : 'Skip to the calendar'}
+      </a>
+
       <header className={`topbar ${admin.isAdmin ? 'is-admin' : ''}`}>
         <a href="/" className="brand">
           <span className="brand-mark" aria-hidden="true">✦</span>
@@ -693,7 +709,7 @@ function App() {
       <Hero tagline={tagline} />
 
       {page === 'contact' && (
-        <main className="main-content">
+        <main className="main-content" id="main-start" tabIndex={-1}>
           <ContactPage />
         </main>
       )}
@@ -708,7 +724,7 @@ function App() {
           Admin mode: click a date to add an event, or click an event to edit it.
         </p>
       )}
-      {actionError && <p className="admin-banner warning">{actionError}</p>}
+      {actionError && <p className="admin-banner warning" role="alert">{actionError}</p>}
 
       {gradientCss && <style>{gradientCss}</style>}
 
@@ -722,7 +738,7 @@ function App() {
                   aria-label="Filter events by category and location"
                 >
                   <div className="calendar-meta">
-                    <span className="event-count">{filteredEvents.length} events</span>
+                    <span className="event-count" role="status">{filteredEvents.length} events</span>
                     {/* The number says how many filters are on, so a folded-away one isn't forgotten. */}
                     <button
                       type="button"
@@ -764,10 +780,12 @@ function App() {
                 </nav>
 
                 <div
+                  id="main-start"
+                  tabIndex={-1}
                   className={`calendar-main ${isListView ? 'is-list' : ''}`}
                   onClick={isListView ? handleListClick : undefined}
                 >
-                  {loadError && <p className="empty-state">{loadError}</p>}
+                  {loadError && <p className="empty-state" role="alert">{loadError}</p>}
                   {/* The astrological season sits right above the calendar (on phones: in its toolbar, under the month). */}
                   {!isPhone && (
                     <div className="calendar-season">
@@ -787,12 +805,10 @@ function App() {
                     toolbarElements={{ season: () => <CurrentSeason /> }}
                     // The 7-day list is called "Week" on its button, which always opens this week, whatever month was open.
                     buttons={{
-                      // What screen readers call the arrows and Today; the calendar only has names for the month's.
-                      ...(isListView && {
-                        prev: { hint: 'Previous week' },
-                        next: { hint: 'Next week' },
-                        today: { hint: 'This week' },
-                      }),
+                      // What screen readers call the arrows and Today.
+                      prev: { hint: isListView ? 'Previous week' : 'Previous month' },
+                      next: { hint: isListView ? 'Next week' : 'Next month' },
+                      today: { hint: isListView ? 'Today, this week' : 'Today, this month' },
                       [LIST_VIEW]: {
                         text: 'Week',
                         click: () => calendarRef.current?.getApi().changeView(LIST_VIEW, today),
@@ -828,39 +844,42 @@ function App() {
                     nextDayThreshold="06:00:00"
                     // List view: time, title, location and category tags, each in its own column (stacked on phones).
                     // Month: time and title, with the location on a line below.
-                    eventContent={(arg) =>
-                      isListView ? (
-                        <span className="list-event">
-                          <span className="list-event-time">
-                            {(arg.event.extendedProps.source as CalendarEvent).timeUnknown
-                              ? unknownTime(arg.event.extendedProps.source as CalendarEvent)
-                              : arg.timeText}
+                    eventContent={(arg) => (
+                      <>
+                        <span className="sr-only">{spokenEvent(arg.event.extendedProps.source as Shown)}</span>
+                        {isListView ? (
+                          <span className="list-event" aria-hidden="true">
+                            <span className="list-event-time">
+                              {(arg.event.extendedProps.source as CalendarEvent).timeUnknown
+                                ? unknownTime(arg.event.extendedProps.source as CalendarEvent)
+                                : arg.timeText}
+                            </span>
+                            <span className="list-event-title">{arg.event.title}</span>
+                            <span className="list-event-location">{arg.event.extendedProps.location}</span>
+                            <span className="list-event-categories">
+                              {categoryTags(arg.event.extendedProps.source as CalendarEvent)}
+                            </span>
                           </span>
-                          <span className="list-event-title">{arg.event.title}</span>
-                          <span className="list-event-location">{arg.event.extendedProps.location}</span>
-                          <span className="list-event-categories">
-                            {categoryTags(arg.event.extendedProps.source as CalendarEvent)}
+                        ) : isPhone ? (
+                          // Phones: just the title, small and wrapping, so it can be read in a narrow day.
+                          <span className="block-event is-compact" aria-hidden="true">
+                            <span className="block-event-title">{arg.event.title}</span>
                           </span>
-                        </span>
-                      ) : isPhone ? (
-                        // Phones: just the title, small and wrapping, so it can be read in a narrow day.
-                        <span className="block-event is-compact">
-                          <span className="block-event-title">{arg.event.title}</span>
-                        </span>
-                      ) : (
-                        <span className="block-event">
-                          <span className="block-event-title">
-                            {arg.timeText && !(arg.event.extendedProps.source as CalendarEvent).timeUnknown && (
-                              <span className="block-event-time">{arg.timeText}</span>
+                        ) : (
+                          <span className="block-event" aria-hidden="true">
+                            <span className="block-event-title">
+                              {arg.timeText && !(arg.event.extendedProps.source as CalendarEvent).timeUnknown && (
+                                <span className="block-event-time">{arg.timeText}</span>
+                              )}
+                              {arg.event.title}
+                            </span>
+                            {arg.event.extendedProps.location && (
+                              <span className="block-event-location">{arg.event.extendedProps.location}</span>
                             )}
-                            {arg.event.title}
                           </span>
-                          {arg.event.extendedProps.location && (
-                            <span className="block-event-location">{arg.event.extendedProps.location}</span>
-                          )}
-                        </span>
-                      )
-                    }
+                        )}
+                      </>
+                    )}
                     blockEventClass={(info) => `cal-event ${info.event.extendedProps.fillClass ?? ''}`}
                     eventClick={handleEventClick}
                     dateClick={handleDateClick}
@@ -931,167 +950,165 @@ function App() {
       </footer>
 
       {selectedEvent && !form && (
-        <div className="modal-backdrop" onClick={() => setSelectedEvent(null)}>
-          <div
-            className={
-              selectedEvent.image
-                ? `event-modal has-image image-${
-                    imageShape?.image === selectedEvent.image ? imageShape.shape : 'square'
-                  }`
-                : 'event-modal'
-            }
-            onClick={(e) => e.stopPropagation()}
+        <Dialog
+          backdropClass="modal-backdrop"
+          className={
+            selectedEvent.image
+              ? `event-modal has-image image-${imageShape?.image === selectedEvent.image ? imageShape.shape : 'square'}`
+              : 'event-modal'
+          }
+          labelledBy="event-title"
+          onClose={() => setSelectedEvent(null)}
+        >
+          <button
+            className="modal-close"
+            onClick={() => setSelectedEvent(null)}
+            aria-label="Close event details"
           >
-            <button
-              className="modal-close"
-              onClick={() => setSelectedEvent(null)}
-              aria-label="Close event details"
-            >
-              ×
-            </button>
+            ×
+          </button>
 
-            {selectedEvent.image && (
-              <div className="modal-image-column">
-                <button
-                  type="button"
-                  className="modal-image-button"
-                  onClick={() => setZoomedImage(selectedEvent.image)}
-                  aria-label="Show the image full screen"
-                >
-                  <img
-                    className="modal-image"
-                    src={imageSrc(selectedEvent.image)}
-                    alt={`Image for ${selectedEvent.title}`}
-                    onLoad={(e) =>
-                      setImageShape({ image: selectedEvent.image, shape: shapeOf(e.currentTarget) })
-                    }
-                  />
-                </button>
-                <span className="modal-image-hint">Click image to enlarge</span>
+          {selectedEvent.image && (
+            <div className="modal-image-column">
+              <button
+                type="button"
+                className="modal-image-button"
+                onClick={() => setZoomedImage(selectedEvent.image)}
+                aria-label="Show the image full screen"
+              >
+                <img
+                  className="modal-image"
+                  src={imageSrc(selectedEvent.image)}
+                  alt={`Image for ${selectedEvent.title}`}
+                  onLoad={(e) =>
+                    setImageShape({ image: selectedEvent.image, shape: shapeOf(e.currentTarget) })
+                  }
+                />
+              </button>
+              <span className="modal-image-hint">Click image to enlarge</span>
+            </div>
+          )}
+
+          <div className="modal-details">
+            {admin.isAdmin && editingCategories === selectedEvent.key ? (
+              <EventCategoriesEditor
+                key={selectedEvent.key}
+                categories={categories}
+                current={categoriesOf(selectedEvent)}
+                repeats={!!selectedEvent.series.recurrence}
+                onSave={(names) => saveCategories(selectedEvent, names)}
+                onCancel={() => setEditingCategories(null)}
+              />
+            ) : (
+              (admin.isAdmin || categoriesOf(selectedEvent).length > 0) && (
+                <div className="modal-categories">
+                  {categoryTags(selectedEvent)}
+                  {admin.isAdmin && (
+                    <button type="button" className="edit-categories" onClick={() => setEditingCategories(selectedEvent.key)}>
+                      {categoriesOf(selectedEvent).length > 0 ? 'Edit categories' : '+ Add categories'}
+                    </button>
+                  )}
+                </div>
+              )
+            )}
+            <h2 id="event-title">{selectedEvent.title}</h2>
+            <p>{selectedEvent.description}</p>
+
+            <div className="event-detail">
+              <strong>Date & Time</strong>
+              <span>
+                {selectedEvent.timeUnknown ? (
+                  <>
+                    {formatDay(selectedEvent.start.slice(0, 10))} · {unknownTime(selectedEvent)}
+                  </>
+                ) : (
+                  <>
+                    {formatEventDate(selectedEvent.start)}
+                    {selectedEvent.end && ` – ${formatEventDate(selectedEvent.end)}`}
+                  </>
+                )}
+              </span>
+            </div>
+
+            {selectedEvent.series.recurrence && (
+              <div className="event-detail">
+                <strong>Repeats</strong>
+                <span>{describeRecurrence(selectedEvent.series.recurrence, selectedEvent.series.start)}</span>
               </div>
             )}
 
-            <div className="modal-details">
-              {admin.isAdmin && editingCategories === selectedEvent.key ? (
-                <EventCategoriesEditor
-                  key={selectedEvent.key}
-                  categories={categories}
-                  current={categoriesOf(selectedEvent)}
-                  repeats={!!selectedEvent.series.recurrence}
-                  onSave={(names) => saveCategories(selectedEvent, names)}
-                  onCancel={() => setEditingCategories(null)}
-                />
-              ) : (
-                (admin.isAdmin || categoriesOf(selectedEvent).length > 0) && (
-                  <div className="modal-categories">
-                    {categoryTags(selectedEvent)}
-                    {admin.isAdmin && (
-                      <button type="button" className="edit-categories" onClick={() => setEditingCategories(selectedEvent.key)}>
-                        {categoriesOf(selectedEvent).length > 0 ? 'Edit categories' : '+ Add categories'}
-                      </button>
-                    )}
-                  </div>
-                )
-              )}
-              <h2>{selectedEvent.title}</h2>
-              <p>{selectedEvent.description}</p>
-
+            {selectedEvent.location && (
               <div className="event-detail">
-                <strong>Date & Time</strong>
+                <strong>Location</strong>
                 <span>
-                  {selectedEvent.timeUnknown ? (
-                    <>
-                      {formatDay(selectedEvent.start.slice(0, 10))} · {unknownTime(selectedEvent)}
-                    </>
-                  ) : (
-                    <>
-                      {formatEventDate(selectedEvent.start)}
-                      {selectedEvent.end && ` – ${formatEventDate(selectedEvent.end)}`}
-                    </>
-                  )}
+                  {(() => {
+                    const url = locationOf(selectedEvent)?.url;
+                    return url && isWebUrl(url) ? (
+                      <a className="location-link-out" href={url} target="_blank" rel="noopener noreferrer">
+                        {selectedEvent.location} ↗
+                      </a>
+                    ) : (
+                      selectedEvent.location
+                    );
+                  })()}
                 </span>
               </div>
+            )}
 
-              {selectedEvent.series.recurrence && (
-                <div className="event-detail">
-                  <strong>Repeats</strong>
-                  <span>{describeRecurrence(selectedEvent.series.recurrence, selectedEvent.series.start)}</span>
-                </div>
-              )}
+            {selectedEvent.link && isWebUrl(selectedEvent.link) && (
+              <div className="event-detail">
+                <strong>Link</strong>
+                <span>
+                  <a className="location-link-out" href={selectedEvent.link} target="_blank" rel="noopener noreferrer">
+                    More info ↗
+                  </a>
+                </span>
+              </div>
+            )}
 
-              {selectedEvent.location && (
-                <div className="event-detail">
-                  <strong>Location</strong>
-                  <span>
-                    {(() => {
-                      const url = locationOf(selectedEvent)?.url;
-                      return url && isWebUrl(url) ? (
-                        <a className="location-link-out" href={url} target="_blank" rel="noopener noreferrer">
-                          {selectedEvent.location} ↗
-                        </a>
-                      ) : (
-                        selectedEvent.location
-                      );
-                    })()}
-                  </span>
-                </div>
-              )}
+            {admin.isAdmin && !selectedEvent.series.recurrence && (
+              <div className="form-actions">
+                <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
+                  Delete
+                </button>
+                <button
+                  className="primary-button"
+                  onClick={() => setForm({ event: selectedEvent.series })}
+                >
+                  Edit event
+                </button>
+              </div>
+            )}
 
-              {selectedEvent.link && isWebUrl(selectedEvent.link) && (
-                <div className="event-detail">
-                  <strong>Link</strong>
-                  <span>
-                    <a className="location-link-out" href={selectedEvent.link} target="_blank" rel="noopener noreferrer">
-                      More info ↗
-                    </a>
-                  </span>
-                </div>
-              )}
-
-              {admin.isAdmin && !selectedEvent.series.recurrence && (
-                <div className="form-actions">
-                  <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
-                    Delete
-                  </button>
-                  <button
-                    className="primary-button"
-                    onClick={() => setForm({ event: selectedEvent.series })}
-                  >
-                    Edit event
-                  </button>
-                </div>
-              )}
-
-              {admin.isAdmin && selectedEvent.series.recurrence && (
-                <div className="form-actions series-actions">
-                  <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
-                    Delete all dates
-                  </button>
-                  <button className="secondary-button" onClick={() => void handleSkip(selectedEvent)}>
-                    Skip this date
-                  </button>
-                  <button className="secondary-button" onClick={() => setForm({ event: null, detach: selectedEvent })}>
-                    Change this date only
-                  </button>
-                  <button className="primary-button" onClick={() => setForm({ event: selectedEvent.series })}>
-                    Edit all dates
-                  </button>
-                </div>
-              )}
-            </div>
+            {admin.isAdmin && selectedEvent.series.recurrence && (
+              <div className="form-actions series-actions">
+                <button className="danger-button" onClick={() => void handleDelete(selectedEvent)}>
+                  Delete all dates
+                </button>
+                <button className="secondary-button" onClick={() => void handleSkip(selectedEvent)}>
+                  Skip this date
+                </button>
+                <button className="secondary-button" onClick={() => setForm({ event: null, detach: selectedEvent })}>
+                  Change this date only
+                </button>
+                <button className="primary-button" onClick={() => setForm({ event: selectedEvent.series })}>
+                  Edit all dates
+                </button>
+              </div>
+            )}
           </div>
-        </div>
+        </Dialog>
       )}
 
       {zoomedImage && (
-        <div
-          className="image-lightbox"
-          onClick={() => setZoomedImage(null)}
-          role="dialog"
-          aria-label="Event image, full screen. Click or press Escape to close."
+        <Dialog
+          backdropClass="image-lightbox"
+          label="Event image, full screen. Click or press Escape to close."
+          onClose={() => setZoomedImage(null)}
+          closeOnClick
         >
           <img src={imageSrc(zoomedImage)} alt="" />
-        </div>
+        </Dialog>
       )}
 
       {managingCategories && admin.isAdmin && (

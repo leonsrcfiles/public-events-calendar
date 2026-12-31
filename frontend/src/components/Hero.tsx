@@ -39,8 +39,8 @@ export function Hero({ tagline }: { tagline: string | null }) {
 
   const text = tagline ?? '\u00a0';
   return (
-    <>
-      <section className="hero" aria-label="Leons Queer Calendar">
+    <section aria-label="Leons Queer Calendar">
+      <div className="hero">
         <div className="hero-photo" style={{ backgroundImage: `url(${HEADER_IMAGE})` }} />
         <div className="hero-halftone" />
         <div className="hero-vignette" />
@@ -55,7 +55,7 @@ export function Hero({ tagline }: { tagline: string | null }) {
             ))}
           </h1>
         </div>
-      </section>
+      </div>
 
       <p ref={boxRef} className={`hero-tagline ${scrollSeconds ? 'is-scrolling' : ''}`}>
         <span
@@ -66,6 +66,6 @@ export function Hero({ tagline }: { tagline: string | null }) {
           {scrollSeconds && <span aria-hidden="true">{text}</span>}
         </span>
       </p>
-    </>
+    </section>
   );
 }

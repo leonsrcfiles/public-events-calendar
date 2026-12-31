@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { sendContactMessage } from '../api/contact';
 
 export function ContactPage() {
@@ -10,6 +10,12 @@ export function ContactPage() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The form gives way to a thank-you: move the keyboard (and screen readers) there with it.
+  const sentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (sent) sentRef.current?.focus();
+  }, [sent]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -51,7 +57,7 @@ export function ContactPage() {
       </p>
 
       {sent ? (
-        <div className="contact-sent" role="status">
+        <div className="contact-sent" ref={sentRef} tabIndex={-1}>
           <h3>Message sent ✦</h3>
           <p>Thanks, {name.trim() || 'friend'}. I'll reply to {email.trim()} soon.</p>
           <div className="form-actions">
@@ -117,7 +123,7 @@ export function ContactPage() {
             />
           </label>
 
-          {error && <p className="form-error">{error}</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
 
           <button type="submit" className="primary-button" disabled={sending}>
             {sending ? 'Sending…' : 'Send message'}

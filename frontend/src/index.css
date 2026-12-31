@@ -15,7 +15,7 @@
   --paper: #f4f1ea;
   --white: #ffffff;
   --smoke: #a3a3a3;
-  --ash: #6e6e6e;
+  --ash: #858585; /* the faintest gray that's still readable (4.5:1) on every black we use */
   --danger: #ff5c5c;
 
   /* The banner title and everything else (Archivo stays as the fallback while Neuromax loads) */
@@ -72,4 +72,43 @@ a {
 :focus-visible {
   outline: 2px dashed var(--white);
   outline-offset: 3px;
+}
+
+/* Only for screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* "Skip to the calendar": off the screen until the keyboard gets to it */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 1000;
+  padding: 12px 18px;
+  background: var(--white);
+  color: var(--ink);
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+#main-start {
+  scroll-margin-top: 80px; /* clear of the sticky top bar */
+}
+
+/* Reached by the skip link or opened as a window: the whole box doesn't need a focus ring */
+#main-start:focus,
+.contact-sent:focus {
+  outline: none;
 }
