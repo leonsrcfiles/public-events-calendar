@@ -19,9 +19,15 @@ export function pickedNames(groups: PlaceGroup[], picked: string[]): string[] {
   );
 }
 
-/** Visitors' location filter: whole neighborhoods, or single places inside them. Folded away until its heading is pressed. */
+// Where the filters sit above the calendar, behind "Show filters" (same width as in App.css).
+const FILTERS_ABOVE = '(max-width: 1100px)';
+
+/**
+ * Visitors' location filter: whole neighborhoods, or single places inside them. Its heading folds it away. It starts open
+ * on phones and tablets ("Show filters" already hides it there), folded in the narrow column beside the calendar.
+ */
 export function LocationFilter({ groups, picked, onPick }: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => window.matchMedia(FILTERS_ABOVE).matches);
   // Neighborhoods whose places are showing.
   const [expanded, setExpanded] = useState<string[]>([]);
   const names = pickedNames(groups, picked);
@@ -45,8 +51,8 @@ export function LocationFilter({ groups, picked, onPick }: Props) {
   return (
     <div className="location-filter">
       <button type="button" className="location-filter-label" aria-expanded={open} onClick={() => setOpen(!open)}>
-        Location{names.length > 0 && ` (${names.length})`}
-        <span aria-hidden="true">{open ? ' ▴' : ' ▾'}</span>
+        <span>Location{names.length > 0 && ` (${names.length})`}</span>
+        <span aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
 
       {!open && names.length > 0 && <span className="location-filter-picked">{names.join(' · ')}</span>}
