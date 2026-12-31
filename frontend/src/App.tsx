@@ -72,7 +72,8 @@ type Page = 'calendar' | 'contact';
 const CONTACT_HASH = '#/contact';
 const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'contact' : 'calendar');
 
-// The list view: always today and the six days after it (see `views` on the calendar).
+// The list view: 7 days at a time. The first page is today and the six days after it, and the arrows go on from there
+// (see `views` on the calendar).
 const LIST_VIEW = 'listNext7';
 const LIST_DAYS = 7;
 
@@ -90,6 +91,12 @@ function listedDays(e: Shown): string[] {
 // A calendar Date as YYYY-MM-DD in local time (FullCalendar gives local midnights).
 const toDateString = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// The first day of the list page that has `date` on it, counting in weeks from today (never before today).
+function listWeekStart(date: string, today: string): string {
+  const days = Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000);
+  return addDays(today, Math.max(0, Math.floor(days / LIST_DAYS)) * LIST_DAYS);
+}
 
 // Phones: the calendar runs edge to edge with small wrapping titles, so the month can be read (see App.css).
 const PHONE_QUERY = '(max-width: 600px)';
@@ -429,8 +436,6 @@ function App() {
   }, [shownEvents]);
 
   const today = seattleToday();
-  // The list always shows the next 7 days, starting today (for admins too), whatever month was open.
-  const listEnd = addDays(today, LIST_DAYS); // the day after the last one shown
   // On the month grid, visitors can look back through the whole of last month; admins can go further back to fix old events.
   const firstOfLastMonth = addDays(today.slice(0, 8) + '01', -1).slice(0, 8) + '01';
   const validRange = admin.isAdmin ? undefined : { start: firstOfLastMonth };
@@ -445,7 +450,7 @@ function App() {
   function handleDateClick(info: DateClickInfo) {
     const date = info.dateStr.slice(0, 10);
     if (admin.isAdmin) setForm({ event: null, initialDate: date });
-    else if (isPhone && date >= today && date < listEnd) showDayInList(date);
+    else if (isPhone && date >= today) showDayInList(date);
   }
 
   // Pressing anywhere on a day's heading in the list opens or folds that day.
@@ -455,11 +460,11 @@ function App() {
   }
 
   // Phones: a tapped day of the month grid (not an event) opens the list at that day (or the next day with events).
-  // Only for the 7 days the list shows; tapping other days does nothing.
+  // Tapping a day that's already past does nothing.
   function showDayInList(date: string) {
     const api = calendarRef.current?.getApi();
     if (!api) return;
-    api.changeView(LIST_VIEW);
+    api.changeView(LIST_VIEW, listWeekStart(date, today));
     window.setTimeout(() => {
       const days = [...document.querySelectorAll<HTMLElement>('.calendar-panel .is-list [data-date]')];
       const day = days.find((d) => (d.dataset.date ?? '') >= date) ?? days[days.length - 1];
@@ -775,16 +780,29 @@ function App() {
                     plugins={[classicThemePlugin, dayGridPlugin, listPlugin, interactionPlugin]}
                     initialView={startView}
                     headerToolbar={{
-                      // The list is always the next 7 days, so there's nothing to page through.
-                      left: isListView ? '' : 'prev,next today',
+                      left: 'prev,next today',
                       center: 'title',
                       right: `${LIST_VIEW},dayGridMonth${isPhone ? ' season' : ''}`,
                     }}
                     toolbarElements={{ season: () => <CurrentSeason /> }}
-                    // The 7-day list is called "Week" on its button.
-                    buttons={{ [LIST_VIEW]: { text: 'Week' } }}
+                    // The 7-day list is called "Week" on its button, which always opens this week, whatever month was open.
+                    buttons={{
+                      // What screen readers call the arrows and Today; the calendar only has names for the month's.
+                      ...(isListView && {
+                        prev: { hint: 'Previous week' },
+                        next: { hint: 'Next week' },
+                        today: { hint: 'This week' },
+                      }),
+                      [LIST_VIEW]: {
+                        text: 'Week',
+                        click: () => calendarRef.current?.getApi().changeView(LIST_VIEW, today),
+                      },
+                    }}
+                    // Seattle's today, also for someone looking from another time zone.
+                    now={today}
                     views={{
-                      [LIST_VIEW]: { type: 'list', visibleRange: { start: today, end: listEnd } },
+                      // Goes forward a week at a time, and not back before today (for admins too).
+                      [LIST_VIEW]: { type: 'list', duration: { days: LIST_DAYS }, validRange: { start: today } },
                     }}
                     validRange={validRange}
                     events={shownEvents.map((e) => {
@@ -851,9 +869,9 @@ function App() {
                     dayHeaderClass="cal-dayhead"
                     // Week list: each day's heading is a button (see handleListClick) with its number of events.
                     listDayHeaderClass="cal-list-head"
-                    listDayBodyClass={(arg) => (openDays.includes(arg.date.toISOString().slice(0, 10)) ? '' : 'cal-list-folded')}
+                    listDayBodyClass={(arg) => (openDays.includes(toDateString(arg.date)) ? '' : 'cal-list-folded')}
                     listDayHeaderContent={(arg) => {
-                      const day = arg.date.toISOString().slice(0, 10);
+                      const day = toDateString(arg.date);
                       const open = openDays.includes(day);
                       const count = dayCounts.get(day) ?? 0;
                       return arg.level === 0 ? (
