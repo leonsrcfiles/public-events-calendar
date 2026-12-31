@@ -30,6 +30,9 @@ venue, and visitors never see the source in the location filter. A location's *E
    - **Pages of flyers that link to Partiful** (like The Eagle's) are read free too: the bot opens each Partiful
      link and reads the event there (exact times, description, flyer). Each event links to its Partiful page.
      Private or cancelled Partiful events are skipped.
+   - **Stranger Tickets calendars** (like The Egyptian's 2027 calendar) are read free: title, date, time, ticket link,
+     and the poster and description from each show's page. The venue's own website works as the events page too when
+     it links to the calendar (https://www.wflmseattle.com/ does), and then next year's calendar is found by itself.
    - **EventsCalendar.co calendars** embedded in a page are read from their feed.
    - **Calendar feeds** (Dec 18, 2026): a page that links to a calendar subscription (`webcal://…`, a `.ics` link,
      like Slightly Furry's "Subscribe to our events" Google Calendar) or embeds a Google Calendar is read from that

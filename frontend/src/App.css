@@ -2136,6 +2136,59 @@ div.color-field {
   gap: 6px;
 }
 
+/* Admins: change the categories right in the popup */
+.edit-categories {
+  padding: 5px 8px;
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  color: var(--smoke);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  letter-spacing: 1px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.edit-categories:hover {
+  border-color: var(--white);
+  color: var(--white);
+}
+
+.popup-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* Clear of the popup's close button */
+  padding-right: 36px;
+}
+
+.popup-categories-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--smoke);
+}
+
+.popup-categories-color select {
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-sans);
+  font-size: 11px;
+}
+
+.popup-categories-note {
+  font-size: 11px;
+  color: var(--smoke);
+}
+
+.popup-categories-actions {
+  display: flex;
+  gap: 8px;
+}
+
 /* Event form: pick several categories as chips; the color category paints the event */
 .category-picker {
   border: 1px solid var(--line);

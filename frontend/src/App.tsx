@@ -25,6 +25,7 @@ import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm, type DayEvent } from './components/EventForm';
 import { LocationManager } from './components/LocationManager';
+import { EventCategoriesEditor } from './components/EventCategoriesEditor';
 import { SourceManager } from './components/SourceManager';
 import { TaglineManager } from './components/TaglineManager';
 import { taglinesApi, type Tagline } from './api/taglines';
@@ -153,6 +154,8 @@ function App() {
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedLocation, setSelectedLocation] = useState(ALL_LOCATIONS);
   const [selectedEvent, setSelectedEvent] = useState<Shown | null>(null);
+  // The popup's event (its key) whose categories an admin is changing.
+  const [editingCategories, setEditingCategories] = useState<string | null>(null);
   // Current calendar view, so the list view can be sized to match the month grid.
   const isPhone = usePhone();
   const calendarRef = useRef<CalendarRef>(null);
@@ -388,6 +391,7 @@ function App() {
   function handleEventClick(info: EventClickInfo) {
     const event = shownEvents.find((item) => item.key === info.event.id);
     if (!event) return;
+    setEditingCategories(null);
     setSelectedEvent(event);
   }
 
@@ -489,6 +493,21 @@ function App() {
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Delete failed.');
     }
+  }
+
+  // Categories changed in the popup (color category first). A repeating event has one list for all its dates.
+  async function saveCategories(event: Shown, names: string[]) {
+    const color = categoryByName.get(names[0] ?? '')?.color ?? event.series.color;
+    const saved = await eventsApi.update(
+      event.series.id,
+      { ...event.series, category: names[0] ?? '', categories: names, color },
+      await admin.getAccessToken(),
+    );
+    setEvents((current) => current.map((e) => (e.id === saved.id ? saved : e)));
+    const { category, categories: list } = saved;
+    // Unless another event was opened (or the popup closed) meanwhile.
+    setSelectedEvent((open) => (open?.key === event.key ? { ...open, category, categories: list, color: saved.color, series: saved } : open));
+    setEditingCategories(null);
   }
 
   // Repeating event: leave out the date that's open in the popup.
@@ -858,10 +877,26 @@ function App() {
             )}
 
             <div className="modal-details">
-              {categoriesOf(selectedEvent).length > 0 && (
-                <div className="modal-categories">
-                  {categoryTags(selectedEvent)}
-                </div>
+              {admin.isAdmin && editingCategories === selectedEvent.key ? (
+                <EventCategoriesEditor
+                  key={selectedEvent.key}
+                  categories={categories}
+                  current={categoriesOf(selectedEvent)}
+                  repeats={!!selectedEvent.series.recurrence}
+                  onSave={(names) => saveCategories(selectedEvent, names)}
+                  onCancel={() => setEditingCategories(null)}
+                />
+              ) : (
+                (admin.isAdmin || categoriesOf(selectedEvent).length > 0) && (
+                  <div className="modal-categories">
+                    {categoryTags(selectedEvent)}
+                    {admin.isAdmin && (
+                      <button type="button" className="edit-categories" onClick={() => setEditingCategories(selectedEvent.key)}>
+                        {categoriesOf(selectedEvent).length > 0 ? 'Edit categories' : '+ Add categories'}
+                      </button>
+                    )}
+                  </div>
+                )
               )}
               <h2>{selectedEvent.title}</h2>
               <p>{selectedEvent.description}</p>

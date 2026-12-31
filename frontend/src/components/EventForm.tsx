@@ -8,8 +8,9 @@ import {
 } from '../api/events';
 import type { Category } from '../api/categories';
 import { isWebUrl, sameLocation, type Location } from '../api/locations';
-import { categoriesOf, categoryBackground, readableTextColor } from '../categories';
+import { categoriesOf, categoryBackground } from '../categories';
 import { shapeOf, type ImageShape } from '../imageShape';
+import { CategoryChips } from './CategoryChips';
 import {
   describeRule,
   forStart,
@@ -284,9 +285,6 @@ export function EventForm({
     }
   }
 
-  // Chips: every listed category, plus any unlisted one this event already has.
-  const chipNames = [...categories.map((c) => c.name), ...picked.filter((n) => !categories.some((c) => c.name === n))];
-
   async function handleImageChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = ''; // let the same file be picked again later
@@ -496,35 +494,7 @@ export function EventForm({
                 Added for {location}: {fromLocation.join(', ')}. Click one below to take it off.
               </span>
             )}
-            <div className="category-chips">
-              {chipNames.map((name) => {
-                const listed = categories.find((c) => c.name === name);
-                const on = picked.includes(name);
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    className={`category-chip ${on ? 'on' : ''}`}
-                    aria-pressed={on}
-                    onClick={() => togglePicked(name)}
-                    style={
-                      listed
-                        ? on
-                          ? {
-                              backgroundColor: listed.color,
-                              backgroundImage: listed.gradientColor ? categoryBackground(listed) : 'none',
-                              color: readableTextColor(listed),
-                            }
-                          : { borderColor: listed.color }
-                        : undefined
-                    }
-                  >
-                    {name}
-                    {!listed && ' (not in list)'}
-                  </button>
-                );
-              })}
-            </div>
+            <CategoryChips categories={categories} picked={picked} onToggle={togglePicked} />
 
             <div className="form-row">
               {picked.length > 1 && (

@@ -427,6 +427,51 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 return string.Join(", ", parts) + ".";
             }
 
+            // A Stranger Tickets calendar. Shows not suggested before are opened for their poster and description.
+            async Task<string> CheckStrangerTicketsAsync(PageToCheck page, string html, Uri baseUri)
+            {
+                var shows = StrangerTicketsCalendar.Parse(html, baseUri);
+                var known = (await db.EventSuggestions.AsNoTracking()
+                        .Where(x => x.SourceKey == SuggestionBuilder.StrangerTicketsSourceKey)
+                        .Select(x => x.SourceUrl)
+                        .ToListAsync(ct))
+                    .ToHashSet();
+                var lastDay = builder.Today.AddDays(options.MaxDaysAhead);
+                int opened = 0, unreadable = 0;
+                for (var i = 0; i < shows.Count && opened < StrangerTicketsCalendar.MaxPages; i++)
+                {
+                    var show = shows[i];
+                    var date = DateOnly.FromDateTime(show.Start);
+                    if (show.Link.Length == 0 || date < builder.Today || date > lastDay || (known.Contains(show.Link) && !includeDismissed)) continue;
+
+                    ct.ThrowIfCancellationRequested();
+                    opened++;
+                    try
+                    {
+                        var (showHtml, _) = await web.FetchAsync(show.Link, ct);
+                        shows[i] = StrangerTicketsCalendar.AddDetails(show, showHtml);
+                    }
+                    catch (Exception ex) when ((ex is HttpRequestException or BotSourceException or TaskCanceledException)
+                                               && !ct.IsCancellationRequested)
+                    {
+                        unreadable++; // still suggested, just without a poster
+                    }
+                    await Task.Delay(300, ct); // one page at a time, gently
+                }
+
+                var result = await builder.AddAsync(shows, [], page.Location, page.Url, SuggestionBuilder.StrangerTicketsSourceKey, ct,
+                    (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                run.PostsRead++;
+                run.EventsFound += result.Added.Count;
+                var parts = new List<string> { $"{Plural(shows.Count, "show")} on the Stranger Tickets calendar", $"{result.Added.Count} new" };
+                if (result.Duplicates > 0) parts.Add($"{result.Duplicates} already known");
+                if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
+                if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
+                if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
+                if (unreadable > 0) parts.Add($"{unreadable} without a poster (their page didn't open)");
+                return string.Join(", ", parts) + ".";
+            }
+
             async Task<string> CheckPageAsync(PageToCheck page)
             {
                 if (IsInstagram(page.Url))
@@ -440,6 +485,21 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 if (IcsEvents.LooksLikeIcs(html))
                 {
                     return await AddFromFeedAsync(page, html, "the calendar feed");
+                }
+
+                // A Stranger Tickets calendar, or a venue's website linking to its own (The Egyptian's).
+                if (StrangerTicketsCalendar.LooksLikeCalendar(html))
+                {
+                    return await CheckStrangerTicketsAsync(page, html, baseUri);
+                }
+                if (page.Location is not null && StrangerTicketsCalendar.FindCalendarLink(html) is { } calendarUrl)
+                {
+                    var (calendarHtml, calendarUri) = await web.FetchAsync(calendarUrl, ct);
+                    if (!StrangerTicketsCalendar.LooksLikeCalendar(calendarHtml))
+                    {
+                        throw new BotSourceException("The page links to a Stranger Tickets calendar, but it couldn't be read.");
+                    }
+                    return await CheckStrangerTicketsAsync(page, calendarHtml, calendarUri);
                 }
 
                 // A wall of flyers for shows at many venues (Seattle Area Punk Shows).

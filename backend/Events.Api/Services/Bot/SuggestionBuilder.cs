@@ -106,6 +106,10 @@ public class SuggestionBuilder
     /// Entries rarely have their own page, so this isn't an own-page source: duplicates go by title and date.</summary>
     public const string IcsSourceKey = "ics";
 
+    /// <summary>SourceKey of suggestions read from a Stranger Tickets calendar (StrangerTicketsCalendar, The Egyptian's),
+    /// where SourceUrl is the show's ticket page.</summary>
+    public const string StrangerTicketsSourceKey = "stranger-tickets";
+
     /// <summary>SourceKey of suggestions read from a flyer wall (FlyerWallEvents, Seattle Area Punk Shows), where SourceUrl
     /// is the show's ticket page. The flyer's address tells shows apart first (see EventBot).</summary>
     public const string FlyerWallSourceKey = "flyer-wall";
@@ -120,7 +124,8 @@ public class SuggestionBuilder
     /// since its SourceUrl is then the whole events page, shared with other events.
     /// </summary>
     private static bool HasOwnPage(string sourceKey) =>
-        sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey or EventsCalendarSourceKey or FlyerWallSourceKey;
+        sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey or EventsCalendarSourceKey or FlyerWallSourceKey
+            or StrangerTicketsSourceKey;
 
     /// <summary>The suggested event's own page, to fill in the event form's link, or empty when there isn't one.</summary>
     /// Instagram posts count too (Leon's request), as the only link there is; a venue's own page replaces it later
@@ -200,7 +205,8 @@ public class SuggestionBuilder
             {
                 s.Title, s.Start, s.End, s.Location, s.Recurrence,
                 Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey || s.SourceKey == StructuredSourceKey
-                       || s.SourceKey == EventsCalendarSourceKey || s.SourceKey == FlyerWallSourceKey ? s.SourceUrl : "",
+                       || s.SourceKey == EventsCalendarSourceKey || s.SourceKey == FlyerWallSourceKey
+                       || s.SourceKey == StrangerTicketsSourceKey ? s.SourceUrl : "",
                 s.Status, s.EventId, s.Id,
             })
             .ToListAsync(ct);
