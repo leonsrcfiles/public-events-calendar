@@ -63,6 +63,13 @@ const monthlyOrder = (m: MonthlyDay) => (m.week === -1 ? 5 : m.week) * 7 + monda
 
 const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
+/** The same day a month earlier (the last day of a shorter month): how long events are kept, like AddMonths(-1) in the API. */
+export function monthBefore(date: string): string {
+  const { y, m, d } = parts(date);
+  const day = Math.min(d, daysInMonth(y, m - 1));
+  return fromDayNumber(Math.round(Date.UTC(y, m - 2, day) / DAY_MS));
+}
+
 /** Today's date in Seattle. */
 export function seattleToday(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());

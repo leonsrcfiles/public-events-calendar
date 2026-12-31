@@ -35,7 +35,7 @@ import { taglinesApi, type Tagline } from './api/taglines';
 import { pickTagline, rememberedTagline } from './taglines';
 import { ReviewQueue } from './components/ReviewQueue';
 import { Hero } from './components/Hero';
-import { addDays, describeRecurrence, formatDay, occurrencesOf, seattleToday } from './recurrence';
+import { addDays, describeRecurrence, formatDay, monthBefore, occurrencesOf, seattleToday } from './recurrence';
 import { moonPhases, type MoonEvent } from './moon';
 import { seasonStarts, signAt, type SeasonStart } from './zodiac';
 import './App.css';
@@ -440,9 +440,8 @@ function App() {
   }, [shownEvents]);
 
   const today = seattleToday();
-  // On the month grid, visitors can look back through the whole of last month; admins can go further back to fix old events.
-  const firstOfLastMonth = addDays(today.slice(0, 8) + '01', -1).slice(0, 8) + '01';
-  const validRange = admin.isAdmin ? undefined : { start: firstOfLastMonth };
+  // On the month grid, visitors can look back a month: the API deletes events older than that (Services/OldEvents.cs).
+  const validRange = admin.isAdmin ? undefined : { start: monthBefore(today) };
 
   const hoverTimer = useRef<number | undefined>(undefined);
   function preloadOnHover(image: string) {

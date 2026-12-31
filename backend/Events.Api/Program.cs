@@ -56,6 +56,7 @@ builder.Services.AddSingleton<PublicStorage>();
 builder.Services.AddSingleton<EventImages>();
 builder.Services.AddSingleton<PublicSnapshot>();
 builder.Services.AddSingleton<DatabaseStartup>();
+builder.Services.AddSingleton<OldEvents>();
 
 // ---------- Event bot: reads locations' events pages with its own readers (no AI), saves events for review ----------
 builder.Services.Configure<EventBotOptions>(builder.Configuration.GetSection(EventBotOptions.Section));
@@ -130,6 +131,7 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 
 var snapshot = app.Services.GetRequiredService<PublicSnapshot>();
+var oldEvents = app.Services.GetRequiredService<OldEvents>();
 // The database is set up on first use, not here: see Data/DatabaseStartup.cs.
 var database = app.Services.GetRequiredService<DatabaseStartup>();
 
@@ -213,12 +215,22 @@ app.Use(async (context, next) =>
 
 // Set the database up on the first request that needs it (not the contact form, not the health check), then
 // refresh the public snapshot once, since it may be missing or older than the data (first start, a deploy).
+// Once a day, events that were over more than a month ago are deleted first (Services/OldEvents.cs).
 app.Use(async (context, next) =>
 {
-    if (!database.IsReady && !DatabaseStartup.NeedsNoDatabase(context.Request))
+    if (!DatabaseStartup.NeedsNoDatabase(context.Request))
     {
-        await database.EnsureReadyAsync(context.RequestAborted);
-        _ = Task.Run(() => snapshot.TryPublishAsync());
+        var firstUse = !database.IsReady;
+        if (firstUse) await database.EnsureReadyAsync(context.RequestAborted);
+        var cleanUp = oldEvents.ClaimToday();
+        if (firstUse || cleanUp)
+        {
+            _ = Task.Run(async () =>
+            {
+                var deleted = cleanUp ? await oldEvents.TryDeleteAsync() : 0;
+                if (firstUse || deleted > 0) await snapshot.TryPublishAsync();
+            });
+        }
     }
     await next();
 });

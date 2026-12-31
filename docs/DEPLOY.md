@@ -107,6 +107,9 @@ optionally the [GitHub CLI](https://cli.github.com/). Run everything from the re
   the database pauses until the 1st: the public site keeps working from the snapshot, but admin pages don't.
 - **Backups:** Azure SQL keeps 7 days of point-in-time restore. Deleted images can be undeleted for 7 days.
   Deleting the resource group deletes the data too.
+- **Old events:** events (and their images) are deleted a month after they're over. It happens when you open the site as an
+  admin, at most once a day. Repeating events stay until a month after their last date. Change it with `Events:KeepMonths`
+  in `backend/Events.Api/appsettings.json` (0 = never delete). The API's logs list every event it deleted.
 - **Schema changes:** the app creates its tables when the database is empty (`EnsureCreated`), but it won't add
   new columns to an existing Azure SQL database. Before changing a model, switch to EF Core migrations.
 
