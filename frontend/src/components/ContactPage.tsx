@@ -1,8 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { sendContactMessage } from '../api/contact';
 
-export const CONTACT_EMAIL = 'seattlequeercalendar@gmail.com';
-
 export function ContactPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -126,10 +124,6 @@ export function ContactPage() {
           </button>
         </form>
       )}
-
-      <p className="contact-alt">
-        Prefer your own mail app? Write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
-      </p>
     </section>
   );
 }
