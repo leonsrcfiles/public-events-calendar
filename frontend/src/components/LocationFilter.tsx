@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 /** A neighborhood with its places, or (name '') the places without one. */
 export type PlaceGroup = { name: string; places: string[] };
@@ -20,17 +20,26 @@ export function pickedNames(groups: PlaceGroup[], picked: string[]): string[] {
 }
 
 // Where the filters sit above the calendar, behind "Show filters" (same width as in App.css).
-const FILTERS_ABOVE = '(max-width: 1100px)';
+const FILTERS_ABOVE = '(max-width: 1200px)';
+const filtersAboveNow = () => window.matchMedia(FILTERS_ABOVE).matches;
+const watchFiltersAbove = (onChange: () => void) => {
+  const query = window.matchMedia(FILTERS_ABOVE);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+};
 
 /**
- * Visitors' location filter: whole neighborhoods, or single places inside them. Its heading folds it away. It starts open
- * on phones and tablets ("Show filters" already hides it there), folded in the narrow column beside the calendar.
+ * Visitors' location filter: whole neighborhoods, or single places inside them. On computers it's a column of its own
+ * beside the categories, always showing. On phones and tablets it starts open and its heading folds it away.
  */
 export function LocationFilter({ groups, picked, onPick }: Props) {
-  const [open, setOpen] = useState(() => window.matchMedia(FILTERS_ABOVE).matches);
+  const canFold = useSyncExternalStore(watchFiltersAbove, filtersAboveNow);
+  const [unfolded, setUnfolded] = useState(true);
+  const open = !canFold || unfolded;
   // Neighborhoods whose places are showing.
   const [expanded, setExpanded] = useState<string[]>([]);
   const names = pickedNames(groups, picked);
+  const heading = `Location${names.length > 0 ? ` (${names.length})` : ''}`;
   const hasNeighborhoods = groups.some((g) => g.name);
 
   const toggle = (places: string[]) =>
@@ -50,10 +59,14 @@ export function LocationFilter({ groups, picked, onPick }: Props) {
 
   return (
     <div className="location-filter">
-      <button type="button" className="location-filter-label" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>Location{names.length > 0 && ` (${names.length})`}</span>
-        <span aria-hidden="true">{open ? '▴' : '▾'}</span>
-      </button>
+      {canFold ? (
+        <button type="button" className="location-filter-label" aria-expanded={open} onClick={() => setUnfolded(!unfolded)}>
+          <span>{heading}</span>
+          <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+        </button>
+      ) : (
+        <span className="location-filter-label">{heading}</span>
+      )}
 
       {!open && names.length > 0 && <span className="location-filter-picked">{names.join(' · ')}</span>}
 

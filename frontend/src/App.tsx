@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import FullCalendar, { type CalendarRef, type DateClickInfo, type EventClickInfo } from '@fullcalendar/react';
 import classicThemePlugin from '@fullcalendar/react/themes/classic';
 import dayGridPlugin from '@fullcalendar/react/daygrid';
@@ -74,6 +74,17 @@ const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'conta
 // The list view: always today and the six days after it (see `views` on the calendar).
 const LIST_VIEW = 'listNext7';
 const LIST_DAYS = 7;
+
+// The days an event is listed under: its own, and later ones it runs into past 6am (like nextDayThreshold on the calendar).
+function listedDays(e: Shown): string[] {
+  const start = e.start.slice(0, 10);
+  const days = [start];
+  if (!e.end) return days;
+  const endDay = e.end.slice(0, 10);
+  const last = e.end.slice(11, 16) >= '06:00' ? endDay : addDays(endDay, -1);
+  for (let d = addDays(start, 1); d <= last && days.length < LIST_DAYS * 2; d = addDays(d, 1)) days.push(d);
+  return days;
+}
 
 // A calendar Date as YYYY-MM-DD in local time (FullCalendar gives local midnights).
 const toDateString = (d: Date) =>
@@ -171,6 +182,8 @@ function App() {
     return { from: addDays(today.slice(0, 8) + '01', -7), to: addDays(today.slice(0, 8) + '01', 45) };
   });
   const isListView = viewType.startsWith('list');
+  // Days of the list whose events are showing. They all start folded: just the day and how many events it has.
+  const [openDays, setOpenDays] = useState<string[]>([]);
   // Shape of the popup image, remembered per image name (so a new event starts fresh).
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [imageShape, setImageShape] = useState<{ image: string; shape: ImageShape } | null>(null);
@@ -402,6 +415,13 @@ function App() {
   // Repeating events appear once per date. A week before the range catches overnight/multi-day events.
   const shownEvents = useMemo(() => expand(filteredEvents, addDays(range.from, -7), range.to), [filteredEvents, range]);
 
+  // How many events each day of the list has, for its heading.
+  const dayCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const day of shownEvents.flatMap(listedDays)) counts.set(day, (counts.get(day) ?? 0) + 1);
+    return counts;
+  }, [shownEvents]);
+
   const today = seattleToday();
   // The list always shows the next 7 days, starting today (for admins too), whatever month was open.
   const listEnd = addDays(today, LIST_DAYS); // the day after the last one shown
@@ -422,6 +442,12 @@ function App() {
     else if (isPhone && date >= today && date < listEnd) showDayInList(date);
   }
 
+  // Pressing anywhere on a day's heading in the list opens or folds that day.
+  function handleListClick(e: MouseEvent<HTMLDivElement>) {
+    const day = (e.target as HTMLElement).closest<HTMLElement>('.cal-list-head')?.dataset.date;
+    if (day) setOpenDays((current) => (current.includes(day) ? current.filter((d) => d !== day) : [...current, day]));
+  }
+
   // Phones: a tapped day of the month grid (not an event) opens the list at that day (or the next day with events).
   // Only for the 7 days the list shows; tapping other days does nothing.
   function showDayInList(date: string) {
@@ -431,6 +457,8 @@ function App() {
     window.setTimeout(() => {
       const days = [...document.querySelectorAll<HTMLElement>('.calendar-panel .is-list [data-date]')];
       const day = days.find((d) => (d.dataset.date ?? '') >= date) ?? days[days.length - 1];
+      const shown = day?.dataset.date;
+      if (shown) setOpenDays((current) => (current.includes(shown) ? current : [...current, shown]));
       day?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
   }
@@ -726,6 +754,7 @@ function App() {
 
                 <div
                   className={`calendar-main ${isListView ? 'is-list' : ''}`}
+                  onClick={isListView ? handleListClick : undefined}
                 >
                   {loadError && <p className="empty-state">{loadError}</p>}
                   {/* The astrological season sits right above the calendar (on phones: in its toolbar, under the month). */}
@@ -814,6 +843,27 @@ function App() {
                     toolbarTitleClass="cal-title"
                     headerToolbarClass="cal-toolbar"
                     dayHeaderClass="cal-dayhead"
+                    // Week list: each day's heading is a button (see handleListClick) with its number of events.
+                    listDayHeaderClass="cal-list-head"
+                    listDayBodyClass={(arg) => (openDays.includes(arg.date.toISOString().slice(0, 10)) ? '' : 'cal-list-folded')}
+                    listDayHeaderContent={(arg) => {
+                      const day = arg.date.toISOString().slice(0, 10);
+                      const open = openDays.includes(day);
+                      const count = dayCounts.get(day) ?? 0;
+                      return arg.level === 0 ? (
+                        <button type="button" className="cal-list-toggle" aria-expanded={open}>
+                          <span className="cal-list-arrow" aria-hidden="true">
+                            {open ? '▴' : '▾'}
+                          </span>
+                          {arg.text}
+                          <span className="cal-list-count">
+                            {count} {count === 1 ? 'event' : 'events'}
+                          </span>
+                        </button>
+                      ) : (
+                        arg.text
+                      );
+                    }}
                     dayCellClass="cal-day"
                     dayCellTopInnerClass="cal-day-top"
                     dayCellTopContent={(arg) => {

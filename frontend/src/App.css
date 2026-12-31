@@ -479,7 +479,7 @@ a.public-label:focus-visible {
 }
 
 /* Filters in rows above the calendar: each group on its own wrapping row. */
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .category-group {
     flex: 1 1 100%;
     margin-top: 4px;
@@ -508,11 +508,14 @@ a.public-label:focus-visible {
   font-size: 11px;
   letter-spacing: 2px;
   text-transform: uppercase;
+}
+
+button.location-filter-label {
   cursor: pointer;
 }
 
-.location-filter-label:hover,
-.location-filter-label:focus-visible {
+button.location-filter-label:hover,
+button.location-filter-label:focus-visible {
   color: var(--white);
   text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
 }
@@ -594,7 +597,7 @@ a.public-label:focus-visible {
 }
 
 /* Not enough room for a side column: the filters go above the calendar, folded away until "Show filters" is pressed */
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .calendar-layout {
     grid-template-columns: 1fr;
   }
@@ -2705,7 +2708,7 @@ div.color-field {
 }
 
 /* Filters above the calendar: the event count on the left, Show filters on the right. */
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .calendar-meta {
     flex: 1 1 100%;
     flex-direction: row;
@@ -3015,7 +3018,7 @@ a.public-label:focus-visible {
 }
 
 /* Location filter on phones and tablets: a full-width bar with big, bright buttons (last, to win over the dashed box) */
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .location-filter {
     gap: 10px;
     margin-top: 10px;
@@ -3065,4 +3068,130 @@ a.public-label:focus-visible {
     width: 44px;
     font-size: 16px;
   }
+}
+
+/* ───────────── Computers: categories and locations side by side, left of the calendar ───────────── */
+
+/* Slim buttons, so both columns end about where the month does. */
+@media (min-width: 1201px) {
+  .calendar-layout {
+    --cal-day-height: 150px;
+    grid-template-columns: 316px minmax(0, 1fr);
+  }
+
+  .category-filters {
+    display: grid;
+    grid-template-columns: 148px 156px;
+    grid-template-rows: auto 1fr;
+    gap: 12px;
+  }
+
+  .category-filters .calendar-meta {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+
+  .category-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .category-group {
+    gap: 5px;
+    margin-top: 5px;
+  }
+
+  .category-group-buttons {
+    gap: 5px;
+  }
+
+  .category-group-heading {
+    font-size: 9px;
+    letter-spacing: 1px;
+  }
+
+  .category-button {
+    padding: 4px 10px;
+    line-height: 1.5;
+  }
+
+  /* As tall as the categories: with many places showing, it scrolls inside instead of growing past them. */
+  .location-filter {
+    height: 0;
+    min-height: 100%;
+    margin-top: 0;
+    gap: 5px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ash) transparent;
+  }
+
+  .place-list,
+  .place-group-places {
+    gap: 5px;
+  }
+
+  .place-button {
+    padding: 4px 8px;
+    line-height: 1.5;
+  }
+
+  .place-button:not(.active),
+  .place-expand {
+    border-color: rgba(255, 255, 255, 0.35);
+    color: var(--paper);
+  }
+
+  .place-button.partly {
+    border-color: var(--white);
+  }
+
+  .place-expand {
+    width: 28px;
+  }
+}
+
+/* ───────────── Week list: days fold, all folded at first ───────────── */
+
+.cal-list-folded {
+  display: none !important;
+}
+
+.cal-list-head {
+  align-items: center;
+  cursor: pointer;
+}
+
+/* (.calendar-panel: the calendar's own buttons are styled as capitals there) */
+.calendar-panel .cal-list-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.cal-list-arrow {
+  width: 14px;
+}
+
+.cal-list-count {
+  color: var(--smoke);
+  font-size: 0.8em;
+  font-weight: 400;
+}
+
+.cal-list-head:hover .cal-list-toggle {
+  color: var(--white);
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
 }
