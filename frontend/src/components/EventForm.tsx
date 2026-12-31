@@ -57,6 +57,8 @@ type Props = {
   categories: Category[];
   /** The managed location list, sorted by name. */
   locations: Location[];
+  /** Start with the location's own categories added (events the bot found). Picking a location always adds them. */
+  addLocationCategories?: boolean;
   /** Gets an admin access token (for image uploads). */
   getAccessToken: () => Promise<string>;
   /** Show the "Repeats" section (off when changing one date of a repeating event). Default true. */
@@ -113,6 +115,7 @@ export function EventForm({
   initialDate,
   categories,
   locations,
+  addLocationCategories = false,
   getAccessToken,
   allowRepeat = true,
   submitLabel,
@@ -128,10 +131,23 @@ export function EventForm({
     toInputValue(base?.start) || (initialDate ? `${initialDate}T18:00` : ''),
   );
   const [end, setEnd] = useState(toInputValue(base?.end));
+  // The categories a location adds to its events (set under Locations), leaving out any no longer listed.
+  const categoriesAt = (name: string) =>
+    (locations.find((l) => sameLocation(l.name, name))?.categories ?? []).filter((n) =>
+      categories.some((c) => c.name === n),
+    );
+  // The picked categories that came from the location. They can be taken off like any other, and picking another
+  // location swaps them. An event that's already saved keeps what it has until its location is changed.
+  const [fromLocation, setFromLocation] = useState<string[]>(() => {
+    const own = base ? categoriesOf(base) : [];
+    return addLocationCategories && base ? categoriesAt(base.location).filter((n) => !own.includes(n)) : [];
+  });
   // All the event's categories, and which of them paints it on the calendar (the color category).
-  const [picked, setPicked] = useState<string[]>(() => (base ? categoriesOf(base) : []));
-  const [category, setCategory] = useState(() => (base ? (categoriesOf(base)[0] ?? '') : ''));
-  const [color, setColor] = useState(base?.color ?? '#ffffff');
+  const [picked, setPicked] = useState<string[]>(() => [...(base ? categoriesOf(base) : []), ...fromLocation]);
+  const [category, setCategory] = useState(picked[0] ?? '');
+  const [color, setColor] = useState(
+    () => categories.find((c) => c.name === category && fromLocation.includes(c.name))?.color ?? base?.color ?? '#ffffff',
+  );
   // Use the listed spelling when an older event's location matches a listed one.
   const [location, setLocation] = useState(() => {
     const current = base?.location?.trim() ?? '';
@@ -237,16 +253,28 @@ export function EventForm({
     if (match) setColor(match.color);
   }
 
-  // Turns a category on or off. The first one picked becomes the color category; taking the color
-  // category off hands the color to the next picked one.
+  // Picking a location adds its categories, and takes off the ones the previous location added.
+  function handleLocationChange(value: string) {
+    setLocation(value);
+    const kept = picked.filter((n) => !fromLocation.includes(n));
+    const added = categoriesAt(value).filter((n) => !kept.includes(n));
+    const next = [...kept, ...added];
+    setPicked(next);
+    setFromLocation(added);
+    if (!next.includes(category)) handleCategoryChange(next[0] ?? '');
+  }
+
+  // Turns a category on or off. The first one picked becomes the color category (before any the location added);
+  // taking the color category off hands the color to the next picked one.
   function togglePicked(name: string) {
     if (picked.includes(name)) {
       const rest = picked.filter((n) => n !== name);
       setPicked(rest);
+      setFromLocation(fromLocation.filter((n) => n !== name));
       if (category === name) handleCategoryChange(rest[0] ?? '');
     } else {
       setPicked([...picked, name]);
-      if (!category) handleCategoryChange(name);
+      if (!category || fromLocation.includes(category)) handleCategoryChange(name);
     }
   }
 
@@ -416,7 +444,7 @@ export function EventForm({
 
           <label>
             Location
-            <select value={location} onChange={(e) => setLocation(e.target.value)}>
+            <select value={location} onChange={(e) => handleLocationChange(e.target.value)}>
               <option value="">No location</option>
               {locations.map((l) => (
                 <option key={l.id} value={l.name}>
@@ -445,6 +473,11 @@ export function EventForm({
 
           <fieldset className="category-picker">
             <legend>Categories</legend>
+            {fromLocation.length > 0 && (
+              <span className="field-hint" role="status">
+                Added for {location}: {fromLocation.join(', ')}. Click one below to take it off.
+              </span>
+            )}
             <div className="category-chips">
               {chipNames.map((name) => {
                 const listed = categories.find((c) => c.name === name);
@@ -479,7 +512,14 @@ export function EventForm({
               {picked.length > 1 && (
                 <label>
                   Color from
-                  <select value={category} onChange={(e) => handleCategoryChange(e.target.value)}>
+                  <select
+                    value={category}
+                    onChange={(e) => {
+                      handleCategoryChange(e.target.value);
+                      // Chosen by hand now, so it stays the color when more are picked.
+                      setFromLocation(fromLocation.filter((n) => n !== e.target.value));
+                    }}
+                  >
                     {picked.map((name) => (
                       <option key={name} value={name}>
                         {name}

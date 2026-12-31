@@ -77,6 +77,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         }
 
         var oldName = category.Name;
+        if (name != oldName) await ReplaceOnLocationsAsync(oldName, name, ct);
         category.Name = name;
         category.Color = color;
         category.MiddleColor = request.MiddleColorToSave(category.MiddleColor);
@@ -151,6 +152,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
             EventCategories.Rename(e, from, target.Name);
             e.UpdatedUtc = DateTime.UtcNow;
         }
+        await ReplaceOnLocationsAsync(from, target.Name, ct);
         if (source is not null)
         {
             // The merged category's keywords now find events for the target.
@@ -181,6 +183,7 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
             EventCategories.Remove(e, category.Name);
             e.UpdatedUtc = DateTime.UtcNow;
         }
+        await ReplaceOnLocationsAsync(category.Name, null, ct);
         db.Categories.Remove(category);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Category {Name} deleted by {User} ({Count} events uncategorized)",
@@ -203,6 +206,17 @@ public class CategoriesController(EventsDbContext db, ILogger<CategoriesControll
         (await db.Events.Where(x => x.Category == name || x.Categories.Contains(name)).ToListAsync(ct))
             .Where(x => EventCategories.Has(x, name))
             .ToList();
+
+    // Locations that add this category to their events follow a rename or merge, or lose it when it's deleted (to = null).
+    private async Task ReplaceOnLocationsAsync(string from, string? to, CancellationToken ct)
+    {
+        foreach (var l in await db.Locations.Where(x => x.Categories != "").ToListAsync(ct))
+        {
+            var names = EventCategories.Parse(l.Categories);
+            if (!names.Contains(from)) continue;
+            l.Categories = string.Join(',', EventCategories.Clean(names.Select(n => n == from ? to : n)));
+        }
+    }
 
     private ActionResult BadRequestMessage(string message)
     {

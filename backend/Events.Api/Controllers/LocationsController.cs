@@ -34,6 +34,9 @@ public class LocationsController(EventsDbContext db, ILogger<LocationsController
         var neighborhood = await ListedNeighborhoodAsync(request.Neighborhood, string.Empty, ct);
         if (neighborhood is null) return BadRequestMessage("Pick a neighborhood from the list.");
         location.Neighborhood = neighborhood;
+        var categories = await ListedCategoriesAsync(request.Categories, string.Empty, ct);
+        if (categories is null) return BadRequestMessage("Pick categories from the list.");
+        location.Categories = categories;
 
         db.Locations.Add(location);
         await db.SaveChangesAsync(ct);
@@ -69,9 +72,12 @@ public class LocationsController(EventsDbContext db, ILogger<LocationsController
 
         var neighborhood = await ListedNeighborhoodAsync(request.Neighborhood, location.Neighborhood, ct);
         if (neighborhood is null) return BadRequestMessage("Pick a neighborhood from the list.");
+        var categories = await ListedCategoriesAsync(request.Categories, location.Categories, ct);
+        if (categories is null) return BadRequestMessage("Pick categories from the list.");
 
         request.ApplyTo(location);
         location.Neighborhood = neighborhood;
+        location.Categories = categories;
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Location {OldName} updated ({Name}) by {User}", oldName, newName, CurrentUser());
 
@@ -128,6 +134,17 @@ public class LocationsController(EventsDbContext db, ILogger<LocationsController
         if (name.Length == 0) return string.Empty;
         var listed = await db.Neighborhoods.AsNoTracking().Select(n => n.Name).ToListAsync(ct);
         return listed.FirstOrDefault(n => EventLimits.SameLocation(n, name));
+    }
+
+    // The categories to save, comma-separated: the saved ones when the request has none (older clients), or null when
+    // one isn't in the category list. Events already at the location aren't changed.
+    private async Task<string?> ListedCategoriesAsync(List<string>? requested, string saved, CancellationToken ct)
+    {
+        if (requested is null) return saved;
+        var names = EventCategories.Clean(requested);
+        if (names.Count == 0) return string.Empty;
+        var listed = await db.Categories.AsNoTracking().Select(c => c.Name).ToListAsync(ct);
+        return names.All(n => listed.Contains(n)) ? string.Join(',', names) : null;
     }
 
     // The list is small, so match names in memory (ignoring case) rather than relying on database collation.

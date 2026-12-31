@@ -51,6 +51,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         location.Property(l => l.EventsUrl).HasMaxLength(EventLimits.UrlMax);
         location.Property(l => l.Instagram).HasMaxLength(Services.Bot.InstagramHandle.MaxLength);
         location.Property(l => l.Neighborhood).HasMaxLength(EventLimits.NeighborhoodMax).IsRequired();
+        location.Property(l => l.Categories).HasMaxLength(EventLimits.CategoriesMax).IsRequired();
 
         var tagline = modelBuilder.Entity<Tagline>();
         tagline.ToTable("Taglines");

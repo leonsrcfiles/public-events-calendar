@@ -1022,6 +1022,7 @@ function App() {
           <div className="event-modal wide">
             <LocationManager
               locations={locations}
+              categories={categories}
               events={events}
               getAccessToken={admin.getAccessToken}
               onChanged={reloadLocationsAndEvents}
@@ -1074,6 +1075,8 @@ function App() {
               initialDate={form.initialDate}
               categories={categories}
               locations={locations}
+              // Found events start with their location's categories (removable, like the rest).
+              addLocationCategories={!!form.suggestion}
               getAccessToken={admin.getAccessToken}
               eventsOn={eventsOn}
               excludeId={form.event?.id ?? form.detach?.series.id}

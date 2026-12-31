@@ -1637,6 +1637,41 @@ div.color-field {
   padding: 7px 8px;
 }
 
+/* Second line of a location: the categories it adds to its events */
+.location-categories {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.location-categories-label {
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--ash);
+}
+
+.location-category {
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: transparent;
+  color: var(--paper);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.location-categories select {
+  width: auto;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
 /* Neighborhoods list under the locations: two columns of name | count | button */
 .neighborhood-list {
   list-style: none;

@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
 import { isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
 import { neighborhoodsApi, type Neighborhood } from '../api/neighborhoods';
+import { categoryBackground, readableTextColor } from '../categories';
 
 type Props = {
   locations: Location[];
+  /** The managed category list, in display order. */
+  categories: Category[];
   events: CalendarEvent[];
   getAccessToken: () => Promise<string>;
   /** Reload locations and events after a change. */
@@ -12,13 +16,23 @@ type Props = {
   onClose: () => void;
 };
 
-type Draft = { name: string; address: string; url: string; eventsUrl: string; instagram: string; neighborhood: string };
+type Draft = {
+  name: string;
+  address: string;
+  url: string;
+  eventsUrl: string;
+  instagram: string;
+  neighborhood: string;
+  categories: string[];
+};
 
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
-const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '' };
+const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '', categories: [] };
 const NEIGHBORHOOD_MAX = 60;
+// Same limit as the API (EventCategories.MaxPerEvent).
+const CATEGORIES_MAX = 12;
 
-export function LocationManager({ locations, events, getAccessToken, onChanged, onClose }: Props) {
+export function LocationManager({ locations, categories, events, getAccessToken, onChanged, onClose }: Props) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [newLocation, setNewLocation] = useState<Draft>(EMPTY);
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
@@ -83,6 +97,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       eventsUrl: l.eventsUrl,
       instagram: l.instagram ?? '',
       neighborhood: l.neighborhood ?? '',
+      categories: l.categories ?? [],
     };
   const isDirty = (l: Location) => {
     const d = draftFor(l);
@@ -92,7 +107,8 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       d.url.trim() !== l.url ||
       d.eventsUrl.trim() !== l.eventsUrl ||
       (normalizeInstagram(d.instagram) ?? d.instagram) !== (l.instagram ?? '') ||
-      d.neighborhood !== (l.neighborhood ?? '')
+      d.neighborhood !== (l.neighborhood ?? '') ||
+      d.categories.join() !== (l.categories ?? []).join()
     );
   };
   const setDraft = (l: Location, patch: Partial<Draft>) =>
@@ -141,6 +157,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       eventsUrl: draft.eventsUrl.trim(),
       instagram: normalizeInstagram(draft.instagram) ?? '',
       neighborhood: draft.neighborhood,
+      categories: draft.categories,
     };
     if (await run((t) => locationsApi.update(l.id, input, t))) clearDraft(l.id);
   }
@@ -166,6 +183,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
       eventsUrl: newLocation.eventsUrl.trim(),
       instagram: normalizeInstagram(newLocation.instagram) ?? '',
       neighborhood: newLocation.neighborhood,
+      categories: newLocation.categories,
     };
     if (await run((t) => locationsApi.create(input, t))) setNewLocation(EMPTY);
   }
@@ -229,6 +247,41 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
     </select>
   );
 
+  // The categories a location adds to its events: a tag for each (click to take it off) and a list to add more.
+  const categoryPicker = (names: string[], onPick: (names: string[]) => void, label: string) => (
+    <div className="location-categories" role="group" aria-label={label}>
+      <span className="location-categories-label">Auto categories</span>
+      {names.map((name) => {
+        const fill = categories.find((c) => c.name === name);
+        return (
+          <button
+            key={name}
+            type="button"
+            className="location-category"
+            style={fill ? { background: categoryBackground(fill), color: readableTextColor(fill) } : undefined}
+            onClick={() => onPick(names.filter((n) => n !== name))}
+            title={`Stop adding ${name}`}
+            aria-label={`Stop adding ${name}`}
+          >
+            {name} ×
+          </button>
+        );
+      })}
+      {names.length < CATEGORIES_MAX && (
+        <select value="" onChange={(e) => e.target.value && onPick([...names, e.target.value])} aria-label={`${label}: add one`}>
+          <option value="">+ Add</option>
+          {categories
+            .filter((c) => !names.includes(c.name))
+            .map((c) => (
+              <option key={c.id} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+        </select>
+      )}
+    </div>
+  );
+
   async function mergeStray(name: string) {
     const into = locations.find((l) => String(l.id) === mergeTargets[name]);
     if (!into) {
@@ -245,7 +298,9 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
         Events pick their location from this list. The link is shown to visitors (Instagram, website…). The events
         page is a web page listing upcoming events, and Instagram is an account whose recent posts the bot reads
         (business or creator accounts that aren’t age-restricted). The bot checks both when you press Check now.
-        Renaming a location renames it on its events too.
+        Renaming a location renames it on its events too. Auto categories are added when you pick the location for an
+        event (or review one the bot found there), and you can take them off that event. Events already on the
+        calendar don’t change.
       </p>
 
       <div className="location-row location-head" aria-hidden="true">
@@ -356,6 +411,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
                   </button>
                 )}
               </span>
+              {categoryPicker(draft.categories, (names) => setDraft(l, { categories: names }), `${l.name} auto categories`)}
             </li>
           );
         })}
@@ -414,6 +470,11 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
             Add
           </button>
         </span>
+        {categoryPicker(
+          newLocation.categories,
+          (names) => setNewLocation((d) => ({ ...d, categories: names })),
+          'New location auto categories',
+        )}
       </form>
 
       <div className="neighborhood-section">
@@ -486,7 +547,7 @@ export function LocationManager({ locations, events, getAccessToken, onChanged, 
               <button
                 type="button"
                 className="row-button"
-                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '' }, t))}
+                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '', categories: [] }, t))}
                 disabled={busy}
               >
                 Add to list

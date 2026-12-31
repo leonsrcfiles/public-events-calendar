@@ -4,9 +4,11 @@ using Events.Api.Models;
 
 namespace Events.Api.Contracts;
 
-public record LocationResponse(int Id, string Name, string Address, string Url, string EventsUrl, string Instagram, string Neighborhood)
+public record LocationResponse(int Id, string Name, string Address, string Url, string EventsUrl, string Instagram, string Neighborhood,
+    IReadOnlyList<string> Categories)
 {
-    public static LocationResponse From(Location l) => new(l.Id, l.Name, l.Address, l.Url, l.EventsUrl, l.Instagram, l.Neighborhood);
+    public static LocationResponse From(Location l) =>
+        new(l.Id, l.Name, l.Address, l.Url, l.EventsUrl, l.Instagram, l.Neighborhood, EventCategories.Parse(l.Categories));
 }
 
 public class LocationRequest : IValidatableObject
@@ -33,6 +35,10 @@ public class LocationRequest : IValidatableObject
     [StringLength(EventLimits.NeighborhoodMax)]
     public string? Neighborhood { get; set; }
 
+    // Categories to add by themselves to events here, from the category list (empty = none). Older clients don't
+    // send them: null keeps the saved ones.
+    public List<string>? Categories { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (string.IsNullOrWhiteSpace(Name))
@@ -53,6 +59,11 @@ public class LocationRequest : IValidatableObject
         if (Services.Bot.InstagramHandle.Normalize(Instagram) is null)
         {
             yield return new ValidationResult("Instagram must be an account name like ponyseattle (or its instagram.com link).", [nameof(Instagram)]);
+        }
+
+        if (Categories is not null && Categories.Count > EventCategories.MaxPerEvent)
+        {
+            yield return new ValidationResult($"A location can have up to {EventCategories.MaxPerEvent} categories.", [nameof(Categories)]);
         }
     }
 

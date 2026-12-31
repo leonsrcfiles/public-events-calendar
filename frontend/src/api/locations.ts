@@ -14,6 +14,8 @@ export type Location = {
   instagram?: string;
   /** The neighborhood it's in (one of the admin's Neighborhoods list), or ''. Optional: older snapshots don't have it. */
   neighborhood?: string;
+  /** Categories the event form adds by itself to events here. Optional: older snapshots don't have it. */
+  categories?: string[];
 };
 
 export type LocationInput = {
@@ -24,6 +26,8 @@ export type LocationInput = {
   instagram: string;
   /** '' for none. */
   neighborhood: string;
+  /** Names from the category list; [] for none. */
+  categories: string[];
 };
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });

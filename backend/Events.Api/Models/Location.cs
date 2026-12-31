@@ -24,4 +24,8 @@ public class Location
 
     // The neighborhood it's in, by name (one of the Neighborhoods list), or empty. Not shown to visitors yet.
     public string Neighborhood { get; set; } = string.Empty;
+
+    // Categories the event form adds by itself when an event is at this location: names from the category list,
+    // comma-separated (like CalendarEvent.Categories), or empty. Admins can take them off an event.
+    public string Categories { get; set; } = string.Empty;
 }
