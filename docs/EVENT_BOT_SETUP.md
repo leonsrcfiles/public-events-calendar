@@ -31,7 +31,8 @@ venue, and visitors never see the source in the location filter. A location's *E
      link and reads the event there (exact times, description, flyer). Each event links to its Partiful page.
      Private or cancelled Partiful events are skipped.
    - **Stranger Tickets calendars** (like The Egyptian's 2027 calendar) are read free: title, date, time, ticket link,
-     and the poster and description from each show's page. The venue's own website works as the events page too when
+     and the description from each show's page. Posters come from the venue's own website when it has them (the
+     location's link or events page, and its "coming soon" page), else from the show's page. The venue's own website works as the events page too when
      it links to the calendar (https://www.wflmseattle.com/ does), and then next year's calendar is found by itself.
    - **Lists that link to a page per event** (like Quality Flea Center's https://qualityfleacenter.com/events) are read
      by opening those pages, when they have event data for search engines. Use the list of all coming events rather

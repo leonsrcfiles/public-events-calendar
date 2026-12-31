@@ -427,34 +427,78 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 return string.Join(", ", parts) + ".";
             }
 
-            // A Stranger Tickets calendar. Shows not suggested before are opened for their poster and description.
+            // Posters on the venue's own website (the location's link or events page) and its page of coming shows.
+            async Task<Dictionary<string, string>> VenuePostersAsync(PageToCheck page)
+            {
+                var posters = new Dictionary<string, string>();
+                var queue = new Queue<(string Url, bool Follow)>(new[] { page.Location?.Url, page.Url }
+                    .Where(u => !string.IsNullOrWhiteSpace(u) && !IsInstagram(u)
+                                && Uri.TryCreate(u, UriKind.Absolute, out var uri) && !StrangerTicketsCalendar.IsTicketSite(uri.Host))
+                    .Distinct()
+                    .Select(u => (u!, true)));
+                var opened = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                while (queue.TryDequeue(out var next))
+                {
+                    if (!opened.Add(next.Url)) continue;
+                    try
+                    {
+                        var (siteHtml, siteUri) = await web.FetchAsync(next.Url, ct);
+                        foreach (var (id, url) in StrangerTicketsCalendar.FindPosters(siteHtml, siteUri)) posters.TryAdd(id, url);
+                        if (!next.Follow) continue;
+                        foreach (var more in StrangerTicketsCalendar.FindComingPages(siteHtml, siteUri)) queue.Enqueue((more, false));
+                    }
+                    catch (Exception ex) when ((ex is HttpRequestException or BotSourceException or TaskCanceledException)
+                                               && !ct.IsCancellationRequested)
+                    {
+                        // The ticket pages' own posters are used instead.
+                    }
+                }
+                return posters;
+            }
+
+            // A Stranger Tickets calendar. New shows are opened for their description and poster; ones already waiting or on
+            // the calendar are checked for a better poster (SuggestionBuilder swaps it unless the admin picked another).
             async Task<string> CheckStrangerTicketsAsync(PageToCheck page, string html, Uri baseUri)
             {
                 var shows = StrangerTicketsCalendar.Parse(html, baseUri);
-                var known = (await db.EventSuggestions.AsNoTracking()
-                        .Where(x => x.SourceKey == SuggestionBuilder.StrangerTicketsSourceKey)
-                        .Select(x => x.SourceUrl)
-                        .ToListAsync(ct))
+                var posters = await VenuePostersAsync(page);
+                var before = await db.EventSuggestions.AsNoTracking()
+                    .Where(x => x.SourceKey == SuggestionBuilder.StrangerTicketsSourceKey)
+                    .Select(x => new { x.SourceUrl, x.Status, OnCalendar = db.Events.Any(e => e.Id == x.EventId) })
+                    .ToListAsync(ct);
+                var active = before
+                    .Where(x => x.Status == SuggestionStatus.Pending || (x.Status == SuggestionStatus.Approved && x.OnCalendar))
+                    .Select(x => x.SourceUrl)
                     .ToHashSet();
+                var dismissed = before.Where(x => x.Status == SuggestionStatus.Dismissed).Select(x => x.SourceUrl).ToHashSet();
                 var lastDay = builder.Today.AddDays(options.MaxDaysAhead);
                 int opened = 0, unreadable = 0;
                 for (var i = 0; i < shows.Count && opened < StrangerTicketsCalendar.MaxPages; i++)
                 {
                     var show = shows[i];
                     var date = DateOnly.FromDateTime(show.Start);
-                    if (show.Link.Length == 0 || date < builder.Today || date > lastDay || (known.Contains(show.Link) && !includeDismissed)) continue;
+                    if (show.Link.Length == 0 || date < builder.Today || date > lastDay) continue;
+
+                    var isActive = active.Contains(show.Link);
+                    if (!isActive && dismissed.Contains(show.Link) && !includeDismissed) continue;
+                    if (posters.TryGetValue(StrangerTicketsCalendar.EventId(show.Link), out var poster))
+                    {
+                        shows[i] = show = show with { ImageUrl = poster };
+                        if (isActive) continue; // nothing else to look up
+                    }
 
                     ct.ThrowIfCancellationRequested();
                     opened++;
                     try
                     {
-                        var (showHtml, _) = await web.FetchAsync(show.Link, ct);
-                        shows[i] = StrangerTicketsCalendar.AddDetails(show, showHtml);
+                        var (showHtml, showUri) = await web.FetchAsync(show.Link, ct);
+                        // A known show keeps the picture it has rather than getting the banner.
+                        shows[i] = StrangerTicketsCalendar.AddDetails(show, showHtml, showUri, allowBanner: !isActive);
                     }
                     catch (Exception ex) when ((ex is HttpRequestException or BotSourceException or TaskCanceledException)
                                                && !ct.IsCancellationRequested)
                     {
-                        unreadable++; // still suggested, just without a poster
+                        unreadable++; // still suggested, just without a description
                     }
                     await Task.Delay(300, ct); // one page at a time, gently
                 }
@@ -468,7 +512,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
                 if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
                 if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
-                if (unreadable > 0) parts.Add($"{unreadable} without a poster (their page didn't open)");
+                if (unreadable > 0) parts.Add($"{unreadable} without details (their page didn't open)");
                 return string.Join(", ", parts) + ".";
             }
 

@@ -11,7 +11,8 @@ namespace Events.Api.Services.Bot;
 //   <div class="calendar-cal-month" id="calendarMonth-2027-01"> … <div class="calendar-cal-day …">
 //     <span class="calendar-cal-day-date">2</span> …
 //     <div class="calendar-listing"><span class="calendar-info-start-time">9:15pm</span> … <a href="…/events/190127082/alien">ALIEN</a>
-// Each show's own page has its poster and description in the og:image and og:description tags.
+// Each show's own page has its description (og:description) and usually its poster (#posterImage; og:image is only a wide
+// banner). The venue's own website often has better posters, linking to the same ticket pages (FindPosters).
 // A venue's website that links to its calendar works too (https://www.wflmseattle.com/), so next year's is found by itself.
 public static partial class StrangerTicketsCalendar
 {
@@ -84,13 +85,21 @@ public static partial class StrangerTicketsCalendar
         return found;
     }
 
-    /// <summary>The event with the poster and description from its own page.</summary>
-    public static FoundEvent AddDetails(FoundEvent found, string pageHtml)
+    /// <summary>
+    /// The event with the description from its own page, and the poster there unless it has one already.
+    /// </summary>
+    /// <param name="allowBanner">Without a poster, use the wide banner across the top of the page (better than nothing).</param>
+    public static FoundEvent AddDetails(FoundEvent found, string pageHtml, Uri pageUri, bool allowBanner)
     {
         var doc = new HtmlParser().ParseDocument(pageHtml);
         string Meta(string property) => doc.QuerySelector($"meta[property='{property}']")?.GetAttribute("content")?.Trim() ?? string.Empty;
 
-        var image = Meta("og:image");
+        // The poster is in the sidebar: a small picture linking to the full-size one. og:image is the banner.
+        var image = found.ImageUrl;
+        if (image.Length == 0) image = ImageAddress(pageUri, doc.QuerySelector("#posterImage a[href*='/imager/']")?.GetAttribute("href"));
+        if (image.Length == 0) image = ImageAddress(pageUri, doc.QuerySelector("#posterImage img")?.GetAttribute("src"));
+        if (image.Length == 0 && allowBanner) image = ImageAddress(pageUri, Meta("og:image"));
+
         // The text is HTML-encoded once more on some pages.
         var description = Clean(WebUtility.HtmlDecode(Meta("og:description")));
         if (description.Length > MaxDescription)
@@ -98,12 +107,51 @@ public static partial class StrangerTicketsCalendar
             var cut = description.LastIndexOf(' ', MaxDescription);
             description = description[..(cut > 200 ? cut : MaxDescription)].TrimEnd(',', ';', ':') + "…";
         }
-        return found with
-        {
-            Description = description,
-            ImageUrl = Uri.TryCreate(image, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? uri.AbsoluteUri : string.Empty,
-        };
+        return found with { Description = description, ImageUrl = image };
     }
+
+    /// <summary>The show's number in its ticket link, or empty.</summary>
+    public static string EventId(string link) => EventNumber().Match(link).Groups["id"].Value;
+
+    /// <summary>
+    /// Posters on the venue's own website, by show number: pictures that link to the show's ticket page
+    /// (https://www.wflmseattle.com/ and its /coming-soon).
+    /// </summary>
+    public static Dictionary<string, string> FindPosters(string html, Uri baseUri)
+    {
+        var posters = new Dictionary<string, string>();
+        foreach (var a in new HtmlParser().ParseDocument(html).QuerySelectorAll("a[href*='/events/']"))
+        {
+            if (!Uri.TryCreate(baseUri, a.GetAttribute("href")!.Trim(), out var uri) || !IsTicketSite(uri.Host)) continue;
+            var id = EventId(uri.AbsoluteUri);
+            var img = a.QuerySelector("img") ?? a.Closest("figure")?.QuerySelector("img");
+            if (id.Length == 0 || img is null) continue;
+
+            var url = ImageAddress(baseUri, img.GetAttribute("data-image") ?? img.GetAttribute("data-src") ?? img.GetAttribute("src"));
+            // Squarespace serves smaller versions on request; 1000px is plenty for the event popup.
+            if (url.Contains("squarespace-cdn.com", StringComparison.OrdinalIgnoreCase) && !url.Contains('?')) url += "?format=1000w";
+            if (url.Length > 0) posters.TryAdd(id, url);
+        }
+        return posters;
+    }
+
+    /// <summary>The website's own pages of coming shows (like /coming-soon), which can have more posters.</summary>
+    public static List<string> FindComingPages(string html, Uri baseUri) =>
+        new HtmlParser().ParseDocument(html).QuerySelectorAll("a[href]")
+            .Select(a => Uri.TryCreate(baseUri, a.GetAttribute("href")!.Trim(), out var uri) ? uri : null)
+            .Where(uri => uri is not null && uri.Host == baseUri.Host && ComingPath().IsMatch(uri.AbsolutePath))
+            .Select(uri => uri!.GetLeftPart(UriPartial.Path))
+            .Distinct()
+            .Take(3)
+            .ToList();
+
+    public static bool IsTicketSite(string host) =>
+        host.EndsWith("strangertickets.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith("boldtypetickets.com", StringComparison.OrdinalIgnoreCase);
+
+    private static string ImageAddress(Uri baseUri, string? src) =>
+        !string.IsNullOrWhiteSpace(src) && Uri.TryCreate(baseUri, src.Trim(), out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            ? uri.AbsoluteUri
+            : string.Empty;
 
     // The calendar links to thestranger.boldtypetickets.com, the same pages under the ticket company's name.
     private static string EventLink(Uri baseUri, string? href)
@@ -121,6 +169,12 @@ public static partial class StrangerTicketsCalendar
 
     [GeneratedRegex(@"^calendarMonth-(?<y>\d{4})-(?<m>\d{1,2})$")]
     private static partial Regex MonthId();
+
+    [GeneratedRegex(@"/events/(?<id>\d+)")]
+    private static partial Regex EventNumber();
+
+    [GeneratedRegex(@"^/(?:coming-soon|upcoming|up-next|now-showing|now-playing|films|movies|showtimes|schedule)/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ComingPath();
 
     [GeneratedRegex(@"^/events/\d+(?:/[^/?#]*)?")]
     private static partial Regex EventPath();
