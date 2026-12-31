@@ -478,7 +478,7 @@ a.public-label:focus-visible {
   border-bottom: 1px solid var(--white);
 }
 
-/* Filters in a row below the calendar: each group on its own wrapping row. */
+/* Filters in rows above the calendar: each group on its own wrapping row. */
 @media (max-width: 1100px) {
   .category-group {
     flex: 1 1 100%;
@@ -537,21 +537,52 @@ a.public-label:focus-visible {
   color: var(--white);
 }
 
-/* Not enough room for a side column: the calendar comes first, filters in a wrapping row below it */
+/* Only on phones and tablets (below): folds the filters away */
+.filters-toggle {
+  display: none;
+}
+
+/* Not enough room for a side column: the filters go above the calendar, folded away until "Show filters" is pressed */
 @media (max-width: 1100px) {
   .calendar-layout {
     grid-template-columns: 1fr;
   }
 
   .category-filters {
-    order: 1; /* after the calendar */
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
   }
 
+  .category-filters:not(.is-open) .category-buttons,
+  .category-filters:not(.is-open) .location-filter {
+    display: none;
+  }
+
   .category-filters .event-count {
-    flex-basis: 100%;
+    align-self: center;
+    margin-bottom: 0;
+  }
+
+  .filters-toggle {
+    display: inline-block;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    color: var(--white);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  /* Some filter is on */
+  .filters-toggle.active {
+    border-color: var(--white);
+    background: var(--white);
+    color: var(--ink);
   }
 
   .category-button {
@@ -2603,14 +2634,14 @@ div.color-field {
   white-space: nowrap;
 }
 
-/* Filters in a row below the calendar. */
+/* Filters above the calendar: the event count on the left, Show filters on the right. */
 @media (max-width: 1100px) {
   .calendar-meta {
     flex: 1 1 100%;
     flex-direction: row;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
+    margin-bottom: 0;
   }
 }
 
@@ -2632,7 +2663,7 @@ div.color-field {
   .category-filters {
     gap: 10px;
     min-width: 0;
-    padding: 0 12px 16px;
+    padding: 0 12px;
   }
 
   .category-buttons {

@@ -153,6 +153,8 @@ function App() {
   // Categories picked in the filter column; none picked = all events.
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedLocation, setSelectedLocation] = useState(ALL_LOCATIONS);
+  // Phones and tablets: the filters sit above the calendar, folded away until asked for (wide screens always show them).
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<Shown | null>(null);
   // The popup's event (its key) whose categories an admin is changing.
   const [editingCategories, setEditingCategories] = useState<string | null>(null);
@@ -348,6 +350,8 @@ function App() {
 
   // If the selected location was renamed or deleted, fall back to all locations.
   const activeLocation = locationNames.some((n) => n === selectedLocation) ? selectedLocation : ALL_LOCATIONS;
+
+  const filterCount = activeCategories.length + (activeLocation === ALL_LOCATIONS ? 0 : 1);
 
   const filteredEvents = useMemo(
     () =>
@@ -657,9 +661,23 @@ function App() {
           <section className="content-grid">
             <div className="calendar-panel" id="calendar" data-color-scheme="dark">
               <div className="calendar-layout">
-                <nav className="category-filters" aria-label="Filter events by category and location">
+                <nav
+                  className={`category-filters ${filtersOpen ? 'is-open' : ''}`}
+                  aria-label="Filter events by category and location"
+                >
                   <div className="calendar-meta">
                     <span className="event-count">{filteredEvents.length} events</span>
+                    {/* The number says how many filters are on, so a folded-away one isn't forgotten. */}
+                    <button
+                      type="button"
+                      className={`filters-toggle ${filterCount > 0 ? 'active' : ''}`}
+                      aria-expanded={filtersOpen}
+                      onClick={() => setFiltersOpen((open) => !open)}
+                    >
+                      {filtersOpen ? 'Hide filters' : 'Show filters'}
+                      {filterCount > 0 && ` (${filterCount})`}
+                      <span aria-hidden="true">{filtersOpen ? ' ▴' : ' ▾'}</span>
+                    </button>
                   </div>
                   {/* Buttons under their group headings (a heading picks its whole group); no groups = one list. */}
                   <div className="category-buttons">
