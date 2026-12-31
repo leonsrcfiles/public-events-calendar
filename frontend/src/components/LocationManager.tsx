@@ -3,7 +3,7 @@ import type { Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
 import { isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
 import { neighborhoodsApi, type Neighborhood } from '../api/neighborhoods';
-import { categoryBackground, readableTextColor } from '../categories';
+import { AutoCategories } from './AutoCategories';
 
 type Props = {
   locations: Location[];
@@ -29,8 +29,6 @@ type Draft = {
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
 const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '', categories: [] };
 const NEIGHBORHOOD_MAX = 60;
-// Same limit as the API (EventCategories.MaxPerEvent).
-const CATEGORIES_MAX = 12;
 
 export function LocationManager({ locations, categories, events, getAccessToken, onChanged, onClose }: Props) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
@@ -247,39 +245,8 @@ export function LocationManager({ locations, categories, events, getAccessToken,
     </select>
   );
 
-  // The categories a location adds to its events: a tag for each (click to take it off) and a list to add more.
   const categoryPicker = (names: string[], onPick: (names: string[]) => void, label: string) => (
-    <div className="location-categories" role="group" aria-label={label}>
-      <span className="location-categories-label">Auto categories</span>
-      {names.map((name) => {
-        const fill = categories.find((c) => c.name === name);
-        return (
-          <button
-            key={name}
-            type="button"
-            className="location-category"
-            style={fill ? { background: categoryBackground(fill), color: readableTextColor(fill) } : undefined}
-            onClick={() => onPick(names.filter((n) => n !== name))}
-            title={`Stop adding ${name}`}
-            aria-label={`Stop adding ${name}`}
-          >
-            {name} ×
-          </button>
-        );
-      })}
-      {names.length < CATEGORIES_MAX && (
-        <select value="" onChange={(e) => e.target.value && onPick([...names, e.target.value])} aria-label={`${label}: add one`}>
-          <option value="">+ Add</option>
-          {categories
-            .filter((c) => !names.includes(c.name))
-            .map((c) => (
-              <option key={c.id} value={c.name}>
-                {c.name}
-              </option>
-            ))}
-        </select>
-      )}
-    </div>
+    <AutoCategories categories={categories} names={names} onPick={onPick} label={label} />
   );
 
   async function mergeStray(name: string) {
@@ -296,7 +263,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       <h2>Locations</h2>
       <p className="manager-hint">
         Events pick their location from this list. The link is shown to visitors (Instagram, website…). The events
-        page is a web page listing upcoming events, and Instagram is an account whose recent posts the bot reads
+        page is the location’s own web page listing upcoming events (a page listing many venues goes under Sources), and Instagram is an account whose recent posts the bot reads
         (business or creator accounts that aren’t age-restricted). The bot checks both when you press Check now.
         Renaming a location renames it on its events too. Auto categories are added when you pick the location for an
         event (or review one the bot found there), and you can take them off that event. Events already on the

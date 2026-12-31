@@ -106,6 +106,10 @@ public class SuggestionBuilder
     /// Entries rarely have their own page, so this isn't an own-page source: duplicates go by title and date.</summary>
     public const string IcsSourceKey = "ics";
 
+    /// <summary>SourceKey of suggestions read from a flyer wall (FlyerWallEvents, Seattle Area Punk Shows), where SourceUrl
+    /// is the show's ticket page. The flyer's address tells shows apart first (see EventBot).</summary>
+    public const string FlyerWallSourceKey = "flyer-wall";
+
     /// <summary>SourceKey of a suggestion from an Instagram post whose caption names no date (its date is a placeholder,
     /// so it doesn't expire like the others: see EventBot.ExpirePastSuggestionsAsync).</summary>
     public const string InstagramNoDateSourceKey = "instagram-nodate";
@@ -116,7 +120,7 @@ public class SuggestionBuilder
     /// since its SourceUrl is then the whole events page, shared with other events.
     /// </summary>
     private static bool HasOwnPage(string sourceKey) =>
-        sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey or EventsCalendarSourceKey;
+        sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey or EventsCalendarSourceKey or FlyerWallSourceKey;
 
     /// <summary>The suggested event's own page, to fill in the event form's link, or empty when there isn't one.</summary>
     /// Instagram posts count too (Leon's request), as the only link there is; a venue's own page replaces it later
@@ -158,6 +162,9 @@ public class SuggestionBuilder
     public List<Location> Locations { get; }
     public DateOnly Today { get; }
 
+    /// <summary>The source being read (a page listing many venues), or null while reading a location's own pages.</summary>
+    public Source? Source { get; set; }
+
     /// <param name="includeDismissed">Treat dismissed suggestions as known too (the bot does; a deliberate paste doesn't).</param>
     public static async Task<SuggestionBuilder> CreateAsync(
         EventsDbContext db, EventImages images, int maxDaysAhead, bool includeDismissed, CancellationToken ct)
@@ -193,7 +200,7 @@ public class SuggestionBuilder
             {
                 s.Title, s.Start, s.End, s.Location, s.Recurrence,
                 Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey || s.SourceKey == StructuredSourceKey
-                       || s.SourceKey == EventsCalendarSourceKey ? s.SourceUrl : "",
+                       || s.SourceKey == EventsCalendarSourceKey || s.SourceKey == FlyerWallSourceKey ? s.SourceUrl : "",
                 s.Status, s.EventId, s.Id,
             })
             .ToListAsync(ct);
@@ -308,7 +315,9 @@ public class SuggestionBuilder
         }
 
         // An event listed on several dates in a steady pattern becomes one repeating suggestion.
-        var candidates = RepeatFinder.Combine(fresh, out var merged);
+        // Not on a flyer wall: its titles are mostly "Show at <venue>", so different shows would look like one event.
+        var merged = 0;
+        var candidates = sourceKey == FlyerWallSourceKey ? fresh : RepeatFinder.Combine(fresh, out merged);
 
         foreach (var c in candidates)
         {
@@ -320,6 +329,11 @@ public class SuggestionBuilder
             var matches = keywords.Match(f.Title, f.Description);
             var category = matches.Count > 0 ? matches[0] : EventLimits.NormalizeCategory(f.Category);
             if (!Categories.Contains(category)) category = string.Empty;
+            // Nothing matched: the source's own first category (the form adds the rest).
+            if (category.Length == 0 && Source is not null)
+            {
+                category = EventCategories.Parse(Source.Categories).FirstOrDefault(Categories.Contains) ?? string.Empty;
+            }
 
             var image = string.Empty;
             var imageUrl = string.Empty;
@@ -359,6 +373,7 @@ public class SuggestionBuilder
             {
                 Id = Guid.NewGuid(),
                 LocationId = locationId,
+                SourceId = Source?.Id,
                 Location = Cut(locationName, EventLimits.LocationMax),
                 Title = Cut(f.Title, EventLimits.TitleMax),
                 Description = Cut(f.Description, EventLimits.DescriptionMax),
@@ -367,6 +382,7 @@ public class SuggestionBuilder
                 ImageUrl = imageUrl,
                 Start = f.Start,
                 End = f.End,
+                TimeUnknown = !f.TimeStated,
                 Recurrence = f.Recurrence,
                 SourceUrl = Cut(link.Length > 0 ? link : sourceUrl, EventLimits.UrlMax),
                 SourceKey = Cut(

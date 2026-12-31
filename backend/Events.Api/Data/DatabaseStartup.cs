@@ -32,6 +32,8 @@ public sealed class DatabaseStartup(IServiceProvider services, IWebHostEnvironme
             var created = await db.Database.EnsureCreatedAsync(ct);
             // Before anything reads whole Locations rows.
             NeighborhoodSetup.Initialize(db);
+            // Before anything reads whole Events or EventSuggestions rows.
+            var sourcesAreNew = SourceSetup.EnsureSchema(db) || created;
             InstagramColumnSetup.Initialize(db);
             // Columns first: the other setup steps read whole Events rows, which fails while a mapped column is missing.
             RecurrenceSetup.Initialize(db);
@@ -41,6 +43,8 @@ public sealed class DatabaseStartup(IServiceProvider services, IWebHostEnvironme
             BotSetup.Initialize(db);
             // Again for EventSuggestions, in case BotSetup only just created that table on an older file.
             RecurrenceSetup.Initialize(db);
+            SourceSetup.EnsureSchema(db);
+            if (sourcesAreNew) SourceSetup.Seed(db);
             // Sample events only for a brand-new local database, so clearing the calendar doesn't bring them back.
             if (env.IsDevelopment() && created)
             {

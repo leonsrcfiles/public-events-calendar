@@ -44,8 +44,12 @@ public class BotController(
         {
             return NotFound();
         }
+        if (request.SourceId is { } sourceId && !await db.Sources.AnyAsync(s => s.Id == sourceId, ct))
+        {
+            return NotFound();
+        }
 
-        var run = await bot.StartAsync(request.LocationId, "manual", request.IncludeDismissed);
+        var run = await bot.StartAsync(request.LocationId, "manual", request.IncludeDismissed, request.SourceId);
         if (run is null) return Conflict(new ProblemDetails { Title = "The bot is already checking. Wait for it to finish." });
         logger.LogInformation("Event bot run {RunId} (\"Check now\": {Scope}) started by {User}", run.Id, run.Scope,
             User.FindFirst("preferred_username")?.Value ?? User.FindFirst("oid")?.Value ?? "unknown");

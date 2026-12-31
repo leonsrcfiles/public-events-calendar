@@ -9,6 +9,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<Neighborhood> Neighborhoods => Set<Neighborhood>();
+    public DbSet<Source> Sources => Set<Source>();
     public DbSet<Tagline> Taglines => Set<Tagline>();
     public DbSet<EventSuggestion> EventSuggestions => Set<EventSuggestion>();
     public DbSet<ProcessedPost> ProcessedPosts => Set<ProcessedPost>();
@@ -52,6 +53,13 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         location.Property(l => l.Instagram).HasMaxLength(Services.Bot.InstagramHandle.MaxLength);
         location.Property(l => l.Neighborhood).HasMaxLength(EventLimits.NeighborhoodMax).IsRequired();
         location.Property(l => l.Categories).HasMaxLength(EventLimits.CategoriesMax).IsRequired();
+
+        var source = modelBuilder.Entity<Source>();
+        source.ToTable("Sources");
+        source.HasKey(s => s.Id);
+        source.Property(s => s.Name).HasMaxLength(EventLimits.LocationNameMax).IsRequired();
+        source.Property(s => s.Url).HasMaxLength(EventLimits.UrlMax).IsRequired();
+        source.Property(s => s.Categories).HasMaxLength(EventLimits.CategoriesMax).IsRequired();
 
         var tagline = modelBuilder.Entity<Tagline>();
         tagline.ToTable("Taglines");

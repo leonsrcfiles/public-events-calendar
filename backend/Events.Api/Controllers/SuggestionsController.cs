@@ -29,7 +29,8 @@ public class SuggestionsController(
             .OrderBy(s => s.Start)
             .Take(500)
             .ToListAsync(ct);
-        return Ok(pending.Select(SuggestionResponse.From));
+        var sources = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, ct);
+        return Ok(pending.Select(s => SuggestionResponse.From(s, s.SourceId is { } id ? sources.GetValueOrDefault(id) : null)));
     }
 
     // Adds the event (as the admin edited it in the event form) to the calendar and marks the suggestion done.
@@ -69,6 +70,63 @@ public class SuggestionsController(
         logger.LogInformation("Suggestion {SuggestionId} added as event {EventId} by {User}", id, e.Id, CurrentUser());
 
         return Ok(EventResponse.From(e));
+    }
+
+    // "Add all": adds the given suggestions that are still pending to the calendar as they are, in one save. Each gets the
+    // categories the event form would have filled in: the bot's pick (it colors the event), its source's and its location's.
+    [HttpPost("approve")]
+    public async Task<ActionResult<ApproveManyResponse>> ApproveMany(ApproveManyRequest request, CancellationToken ct)
+    {
+        var ids = request.Ids.Distinct().ToList();
+        if (ids.Count == 0) return Ok(new ApproveManyResponse([]));
+
+        var pending = await db.EventSuggestions
+            .Where(s => ids.Contains(s.Id) && s.Status == SuggestionStatus.Pending)
+            .OrderBy(s => s.Start)
+            .ToListAsync(ct);
+        var colors = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Name, c => c.Color, ct);
+        var sources = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, ct);
+        var locations = await db.Locations.AsNoTracking().ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        var added = new List<CalendarEvent>();
+
+        foreach (var s in pending)
+        {
+            var source = s.SourceId is { } sourceId ? sources.GetValueOrDefault(sourceId) : null;
+            var location = locations.FirstOrDefault(l => EventLimits.SameLocation(l.Name, s.Location));
+            var categories = EventCategories
+                .Combine(s.Category, EventCategories.Parse(source?.Categories).Concat(EventCategories.Parse(location?.Categories)))
+                .Where(colors.ContainsKey)
+                .Take(EventCategories.MaxPerEvent)
+                .ToList();
+
+            var e = new CalendarEvent { Id = Guid.NewGuid(), Title = string.Empty, CreatedUtc = now, UpdatedUtc = now };
+            new EventRequest
+            {
+                Title = s.Title,
+                Description = s.Description,
+                Location = s.Location,
+                Category = categories.FirstOrDefault(),
+                Categories = categories,
+                Image = s.Image,
+                Link = SuggestionBuilder.EventLinkOf(s),
+                Start = s.Start,
+                End = s.End,
+                TimeUnknown = s.TimeUnknown,
+                Color = categories.Count > 0 ? colors[categories[0]] : "#ffffff",
+                Recurrence = s.Recurrence,
+            }.ApplyTo(e);
+
+            db.Events.Add(e);
+            added.Add(e);
+            s.Status = SuggestionStatus.Approved;
+            s.EventId = e.Id;
+            s.ReviewedUtc = now;
+        }
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("{Count} suggestions added to the calendar at once by {User}", added.Count, CurrentUser());
+
+        return Ok(new ApproveManyResponse(added.Select(EventResponse.From).ToList()));
     }
 
     // Not an event (or not wanted). It's kept as dismissed so the bot won't suggest it again.

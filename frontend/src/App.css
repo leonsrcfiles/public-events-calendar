@@ -1646,6 +1646,31 @@ div.color-field {
   letter-spacing: 0.3px;
 }
 
+/* Sources admin: name | page | actions, with the auto categories on a second line */
+.event-modal.wide:has(.source-manager) {
+  max-width: 940px;
+}
+
+.source-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 128px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.source-row input {
+  min-width: 0;
+  padding: 7px 10px;
+}
+
+@media (max-width: 600px) {
+  .source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Taglines admin: a wide text box per tagline */
 .event-modal.wide:has(.tagline-manager) {
   max-width: 760px;
@@ -2343,6 +2368,30 @@ div.color-field {
 
 .dismiss-all-confirm span {
   flex: 1 1 260px;
+}
+
+/* To review: one "Add all" button per source */
+.add-all-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+/* Event form: "Start time not known" */
+.event-form label.time-unknown {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.event-form .time-unknown input {
+  flex: none;
+  width: auto;
+  margin: 0;
 }
 
 /* "Already on this day": the calendar's events on the form's start date */

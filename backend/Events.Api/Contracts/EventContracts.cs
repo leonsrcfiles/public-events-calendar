@@ -18,11 +18,12 @@ public record EventResponse(
     DateTime? End,
     string Color,
     string Recurrence,
-    IReadOnlyList<string> ExcludedDates)
+    IReadOnlyList<string> ExcludedDates,
+    bool TimeUnknown)
 {
     public static EventResponse From(CalendarEvent e) =>
         new(e.Id, e.Title, e.Description, e.Location, e.Category, EventCategories.Of(e), e.Image, e.Link, e.Start, e.End, e.Color,
-            e.Recurrence, Series.ParseDates(e.ExcludedDates).Select(Series.FormatDate).ToList());
+            e.Recurrence, Series.ParseDates(e.ExcludedDates).Select(Series.FormatDate).ToList(), e.TimeUnknown);
 }
 
 /// <summary>A date of a repeating event, as YYYY-MM-DD.</summary>
@@ -65,6 +66,9 @@ public class EventRequest : IValidatableObject
     public DateTime? Start { get; set; }
 
     public DateTime? End { get; set; }
+
+    // The start time isn't known; Start's time is then only a placeholder. Older clients don't send it: null keeps it.
+    public bool? TimeUnknown { get; set; }
 
     [RegularExpression("^#[0-9a-fA-F]{6}$", ErrorMessage = "Color must be a hex value like #2563eb.")]
     public string? Color { get; set; }
@@ -155,6 +159,8 @@ public class EventRequest : IValidatableObject
         // Store as wall-clock time; drop any offset/kind the client sent.
         e.Start = DateTime.SpecifyKind(Start!.Value, DateTimeKind.Unspecified);
         e.End = End is null ? null : DateTime.SpecifyKind(End.Value, DateTimeKind.Unspecified);
+        e.TimeUnknown = TimeUnknown ?? e.TimeUnknown;
+        if (e.TimeUnknown) e.End = null;
         e.Color = string.IsNullOrWhiteSpace(Color) ? "#2563eb" : Color.ToLowerInvariant();
         ApplyRepeat(e);
     }

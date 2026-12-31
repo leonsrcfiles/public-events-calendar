@@ -6,6 +6,13 @@ public calendar until you press **Review & add**, and you can edit anything firs
 The bot reads them from your locations' events pages and Instagram accounts. It has no AI: it only reads the kinds
 of pages it has a reader for (below) and captions by simple rules, and costs nothing to run.
 
+**Sources** (Admin → Sources, Dec 30, 2026) are pages that list events at *many* venues. Each event keeps its own
+venue, and visitors never see the source in the location filter. A location's *Events page* is only for its own events.
+- **Seattle Area Punk Shows** (https://seattleareapunkshows.org/) is a wall of flyers. The date and venue come from
+  each flyer's file name and the site's own venue list, and only shows in Seattle are kept. Start times (and most
+  band names) are only on the flyer, so shows come in at 9 PM, marked "Time not stated".
+- The other kinds of pages below work as sources too, but then events outside Seattle aren't filtered out.
+
 1. **Events pages.** Each location can have an *Events page* (Admin → Locations): a web page that
    lists its upcoming events, like its website's calendar or a ticket page. The bot checks these when you press
    **Check now** (daily checks are off; see Settings).

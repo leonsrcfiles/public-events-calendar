@@ -29,18 +29,23 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 
     public bool IsRunning => gate.CurrentCount == 0;
 
-    /// <summary>Starts a run in the background (all locations, or one). Returns null if a run is already going.</summary>
+    /// <summary>A page to read: a location's own events page, or a source's (no location: its events name their venues).</summary>
+    private sealed record PageToCheck(string Name, string Url, Location? Location);
+
+    /// <summary>Starts a run in the background (all locations and sources, or one of them). Returns null if a run is already going.</summary>
     /// <param name="includeDismissed">
     /// Suggest again what the admin dismissed before, and re-read pages already read (a "start over" check).
     /// </param>
-    public async Task<BotRun?> StartAsync(int? locationId, string trigger, bool includeDismissed = false)
+    public async Task<BotRun?> StartAsync(int? locationId, string trigger, bool includeDismissed = false, int? sourceId = null)
     {
         if (!await gate.WaitAsync(0)) return null;
         try
         {
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<EventsDbContext>();
-            var scopeName = locationId is null
+            var scopeName = sourceId is not null
+                ? await db.Sources.Where(x => x.Id == sourceId).Select(x => x.Name).FirstOrDefaultAsync() ?? "Unknown source"
+                : locationId is null
                 ? "All locations"
                 : await db.Locations.Where(l => l.Id == locationId).Select(l => l.Name).FirstOrDefaultAsync() ?? "Unknown location";
 
@@ -48,7 +53,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
             db.BotRuns.Add(run);
             await db.SaveChangesAsync();
 
-            _ = Task.Run(() => RunThenReleaseAsync(run.Id, locationId, includeDismissed));
+            _ = Task.Run(() => RunThenReleaseAsync(run.Id, locationId, sourceId, includeDismissed));
             return run;
         }
         catch
@@ -76,7 +81,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 await db.SaveChangesAsync(ct);
                 runId = run.Id;
             }
-            await RunAsync(runId, null, includeDismissed: false, ct);
+            await RunAsync(runId, null, null, includeDismissed: false, ct);
             return true;
         }
         finally
@@ -85,11 +90,11 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         }
     }
 
-    private async Task RunThenReleaseAsync(int runId, int? locationId, bool includeDismissed)
+    private async Task RunThenReleaseAsync(int runId, int? locationId, int? sourceId, bool includeDismissed)
     {
         try
         {
-            await RunAsync(runId, locationId, includeDismissed, lifetime.ApplicationStopping);
+            await RunAsync(runId, locationId, sourceId, includeDismissed, lifetime.ApplicationStopping);
         }
         catch (Exception ex)
         {
@@ -101,7 +106,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
         }
     }
 
-    private async Task RunAsync(int runId, int? locationId, bool includeDismissed, CancellationToken ct)
+    private async Task RunAsync(int runId, int? locationId, int? sourceId, bool includeDismissed, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var sp = scope.ServiceProvider;
@@ -168,12 +173,15 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 Note($"Dismissed {Plural(covered.Count, "waiting event")} already on the calendar as repeating events.");
             }
             var locations = builder.Locations
-                .Where(l => (l.EventsUrl != "" || l.Instagram != "") && (locationId == null || l.Id == locationId))
+                .Where(l => sourceId == null && (l.EventsUrl != "" || l.Instagram != "") && (locationId == null || l.Id == locationId))
                 .ToList();
-            if (locations.Count == 0)
+            var sources = locationId is not null
+                ? []
+                : await db.Sources.AsNoTracking().Where(x => sourceId == null || x.Id == sourceId).OrderBy(x => x.Name).ToListAsync(ct);
+            if (locations.Count == 0 && sources.Count == 0)
             {
                 Note(locationId is null
-                    ? "No location has an events page or Instagram account yet. Add one under Locations."
+                    ? "No location has an events page or Instagram account yet, and there are no sources. Add one under Locations or Sources."
                     : "This location has no events page or Instagram account. Add one under Locations.");
             }
 
@@ -188,12 +196,20 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
             {
                 if (location.EventsUrl != "")
                 {
-                    await CheckAsync(location.Name, () => CheckLocationAsync(location));
+                    await CheckAsync(location.Name, () => CheckPageAsync(new PageToCheck(location.Name, location.EventsUrl, location)));
                 }
                 if (location.Instagram != "" && !instagramOff)
                 {
                     await CheckAsync($"{location.Name} (Instagram @{location.Instagram})", () => CheckInstagramAsync(location));
                 }
+            }
+
+            // Pages listing events at many venues: each event keeps its own venue.
+            foreach (var source in sources)
+            {
+                builder.Source = source;
+                await CheckAsync(source.Name, () => CheckPageAsync(new PageToCheck(source.Name, source.Url, null)));
+                builder.Source = null;
             }
 
             // One source of one location: its line in the log, saved before the next.
@@ -302,10 +318,10 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
             }
 
             // The events in a calendar feed (.ics), from today on.
-            async Task<string> AddFromFeedAsync(Location location, string ics, string what)
+            async Task<string> AddFromFeedAsync(PageToCheck page, string ics, string what)
             {
                 var feed = IcsEvents.Parse(ics, builder.Today);
-                var result = await builder.AddAsync(feed.Events, [], location, location.EventsUrl, SuggestionBuilder.IcsSourceKey, ct);
+                var result = await builder.AddAsync(feed.Events, [], page.Location, page.Url, SuggestionBuilder.IcsSourceKey, ct);
                 run.PostsRead++;
                 run.EventsFound += result.Added.Count;
                 var parts = new List<string>
@@ -321,7 +337,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 return string.Join(", ", parts) + ".";
             }
 
-            async Task<string> CheckEventsCalendarAsync(Location location, string projectId)
+            async Task<string> CheckEventsCalendarAsync(PageToCheck page, string projectId)
             {
                 var (configJson, _) = await web.FetchAsync(EventsCalendarFeed.ConfigUrl(projectId), ct);
                 var config = EventsCalendarFeed.ReadConfig(configJson, projectId)
@@ -341,10 +357,10 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 {
                     string? nextToken = null;
                     var fromUtc = DateTime.UtcNow.AddHours(-12);
-                    for (var page = 0; ; page++)
+                    for (var part = 0; ; part++)
                     {
                         ct.ThrowIfCancellationRequested();
-                        if (page == EventsCalendarFeed.MaxPages)
+                        if (part == EventsCalendarFeed.MaxPages)
                         {
                             truncated = true;
                             break;
@@ -358,7 +374,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     }
                 }
 
-                var fromCalendar = await builder.AddAsync(listed, [], location, location.EventsUrl, SuggestionBuilder.EventsCalendarSourceKey, ct,
+                var fromCalendar = await builder.AddAsync(listed, [], page.Location, page.Url, SuggestionBuilder.EventsCalendarSourceKey, ct,
                     (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                 run.PostsRead++;
                 run.EventsFound += fromCalendar.Added.Count;
@@ -372,26 +388,75 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 return string.Join(", ", parts) + ".";
             }
 
-            async Task<string> CheckLocationAsync(Location location)
+            // Seattle's shows on the flyer wall. A flyer is one show, so ones already suggested are known by their flyer's
+            // address (a ticket link can appear later, which would otherwise make it look like another event).
+            async Task<string> CheckFlyerWallAsync(PageToCheck page, string html, Uri baseUri, string venueDataUrl)
             {
-                if (IsInstagram(location.EventsUrl))
+                var (venueData, _) = await web.FetchAsync(venueDataUrl, ct);
+                var wall = FlyerWallEvents.Parse(html, venueData, baseUri, "Seattle")
+                           ?? throw new BotSourceException("The page's list of venues couldn't be read, so the bot can't tell which shows are in Seattle.");
+
+                var suggested = (await db.EventSuggestions.AsNoTracking()
+                        .Where(x => x.ImageUrl != ""
+                                    && (x.SourceKey == SuggestionBuilder.FlyerWallSourceKey
+                                        || x.SourceKey == SuggestionBuilder.FlyerWallSourceKey + "-nolink")
+                                    && (x.Status == SuggestionStatus.Pending
+                                        || (x.Status == SuggestionStatus.Approved && (x.EventId == null || db.Events.Any(e => e.Id == x.EventId)))
+                                        || (!includeDismissed && x.Status == SuggestionStatus.Dismissed)))
+                        .Select(x => x.ImageUrl)
+                        .ToListAsync(ct))
+                    .ToHashSet();
+                var unseen = wall.Events.Where(e => !suggested.Contains(e.ImageUrl)).ToList();
+
+                var result = await builder.AddAsync(unseen, [], page.Location, page.Url, SuggestionBuilder.FlyerWallSourceKey, ct,
+                    (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                run.PostsRead++;
+                run.EventsFound += result.Added.Count;
+                var known = result.Duplicates + wall.Events.Count - unseen.Count;
+                var parts = new List<string>
+                {
+                    $"{Plural(wall.Listed, "show")} on the page, {wall.Events.Count} in Seattle",
+                    $"{result.Added.Count} new",
+                };
+                if (known > 0) parts.Add($"{known} already known");
+                if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
+                if (wall.Unplaced.Count > 0)
+                {
+                    parts.Add($"{wall.Unplaced.Count} left out because the city isn't known ({string.Join("; ", wall.Unplaced.Take(5))})");
+                }
+                return string.Join(", ", parts) + ".";
+            }
+
+            async Task<string> CheckPageAsync(PageToCheck page)
+            {
+                if (IsInstagram(page.Url))
                 {
                     throw new BotSourceException("Instagram pages can't be read automatically. Use a website or ticket page instead.");
                 }
 
-                var (html, baseUri) = await web.FetchAsync(location.EventsUrl, ct);
+                var (html, baseUri) = await web.FetchAsync(page.Url, ct);
 
                 // The events page is itself a calendar feed (.ics): read it.
                 if (IcsEvents.LooksLikeIcs(html))
                 {
-                    return await AddFromFeedAsync(location, html, "the calendar feed");
+                    return await AddFromFeedAsync(page, html, "the calendar feed");
+                }
+
+                // A wall of flyers for shows at many venues (Seattle Area Punk Shows).
+                if (FlyerWallEvents.FindVenueData(html, baseUri) is { } venueDataUrl)
+                {
+                    if (page.Location is not null)
+                    {
+                        throw new BotSourceException("This page lists shows at many venues. Add it under Sources instead, and remove it from this location.");
+                    }
+                    return await CheckFlyerWallAsync(page, html, baseUri, venueDataUrl);
                 }
 
                 // Squarespace events list: read directly, every time (it's free; duplicates are skipped).
                 if (SquarespaceEvents.LooksLikeEventList(html))
                 {
-                    var listed = SquarespaceEvents.Parse(html, baseUri, location.Name);
-                    var direct = await builder.AddAsync(listed, [], location, location.EventsUrl, SuggestionBuilder.ListedSourceKey, ct,
+                    var listed = SquarespaceEvents.Parse(html, baseUri, page.Name);
+                    var direct = await builder.AddAsync(listed, [], page.Location, page.Url, SuggestionBuilder.ListedSourceKey, ct,
                         (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                     run.PostsRead++;
                     run.EventsFound += direct.Added.Count;
@@ -404,14 +469,14 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 // An EventsCalendar.co widget (like Asylum Collective's): its events load with JavaScript, so read its feed.
                 if (EventsCalendarFeed.FindProjectId(html) is { } projectId)
                 {
-                    return await CheckEventsCalendarAsync(location, projectId);
+                    return await CheckEventsCalendarAsync(page, projectId);
                 }
 
                 // Regular nights in sentences ("2nd Fridays starting at 9pm…", like Pony's page): one repeating event each.
                 var nights = RegularNights.Parse(html, baseUri, builder.Today);
                 if (nights.Count > 0)
                 {
-                    var regular = await builder.AddAsync(nights, [], location, location.EventsUrl, SuggestionBuilder.RegularNightsSourceKey, ct,
+                    var regular = await builder.AddAsync(nights, [], page.Location, page.Url, SuggestionBuilder.RegularNightsSourceKey, ct,
                         (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                     run.PostsRead++;
                     run.EventsFound += regular.Added.Count;
@@ -423,7 +488,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 var structured = StructuredEvents.Parse(html, baseUri);
                 if (structured.Count > 0)
                 {
-                    var fromData = await builder.AddAsync(structured, [], location, location.EventsUrl, SuggestionBuilder.StructuredSourceKey, ct,
+                    var fromData = await builder.AddAsync(structured, [], page.Location, page.Url, SuggestionBuilder.StructuredSourceKey, ct,
                         (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                     run.PostsRead++;
                     run.EventsFound += fromData.Added.Count;
@@ -457,7 +522,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                         await Task.Delay(300, ct); // one page at a time, gently
                     }
 
-                    var fromPartiful = await builder.AddAsync(read, [], location, location.EventsUrl, SuggestionBuilder.PartifulSourceKey, ct,
+                    var fromPartiful = await builder.AddAsync(read, [], page.Location, page.Url, SuggestionBuilder.PartifulSourceKey, ct,
                         (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                     run.PostsRead++;
                     run.EventsFound += fromPartiful.Added.Count;
@@ -479,7 +544,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     {
                         throw new BotSourceException("The page links to a calendar feed, but it couldn't be read (it may not be public).");
                     }
-                    return await AddFromFeedAsync(location, feed,
+                    return await AddFromFeedAsync(page, feed,
                         feedUrl.Contains("calendar.google.com", StringComparison.OrdinalIgnoreCase)
                             ? "the page's Google Calendar"
                             : "the page's calendar feed");

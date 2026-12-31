@@ -39,6 +39,8 @@ export type DayEvent = {
   title: string;
   start: string;
   end?: string | null;
+  /** `start`'s time is only a placeholder. */
+  timeUnknown?: boolean;
   location: string;
   /** CSS background of its category fill (a color or a gradient). */
   fill: string;
@@ -131,6 +133,8 @@ export function EventForm({
     toInputValue(base?.start) || (initialDate ? `${initialDate}T18:00` : ''),
   );
   const [end, setEnd] = useState(toInputValue(base?.end));
+  // The start time isn't known: the one in Starts is a placeholder visitors don't see.
+  const [timeUnknown, setTimeUnknown] = useState(base?.timeUnknown ?? false);
   // The categories a location adds to its events (set under Locations), leaving out any no longer listed.
   const categoriesAt = (name: string) =>
     (locations.find((l) => sameLocation(l.name, name))?.categories ?? []).filter((n) =>
@@ -185,6 +189,8 @@ export function EventForm({
     const oldDate = ruleDate;
     const newDate = value.slice(0, 10);
     setStart(value);
+    // Typing a time means it's known now (changing only the date doesn't).
+    if (value.slice(11) !== start.slice(11)) setTimeUnknown(false);
     if (!rule || !oldDate || !newDate || oldDate === newDate) return;
     if (rule.freq === 'WEEKLY' && rule.weekdays.length === 1 && rule.weekdays[0] === weekdayOf(oldDate)) {
       setRule({ ...rule, weekdays: [weekdayOf(newDate)] });
@@ -388,7 +394,8 @@ export function EventForm({
       await onSave({
         title: title.trim(),
         start: toApiValue(start)!,
-        end: toApiValue(end),
+        end: timeUnknown ? null : toApiValue(end),
+        timeUnknown,
         category,
         // Color category first, then the others in the order they were picked.
         categories: [category, ...picked.filter((n) => n !== category)].filter(Boolean),
@@ -438,9 +445,20 @@ export function EventForm({
             </label>
             <label>
               Ends (optional)
-              <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+              <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} disabled={timeUnknown} />
             </label>
           </div>
+          <label className="time-unknown">
+            <input
+              type="checkbox"
+              checked={timeUnknown}
+              onChange={(e) => {
+                setTimeUnknown(e.target.checked);
+                if (e.target.checked) setEnd('');
+              }}
+            />
+            <span>Start time not known (visitors see “{image ? 'See flyer for time' : 'Time TBA'}”)</span>
+          </label>
 
           <label>
             Location
@@ -795,7 +813,7 @@ export function EventForm({
                       <span className="event-dot" style={{ background: e.fill }} aria-hidden="true" />
                       <span className="day-event-text">
                         <span className="day-event-time">
-                          {timeOf(e.start)}
+                          {e.timeUnknown ? 'Time not known' : timeOf(e.start)}
                           {e.end && e.end.slice(0, 10) === e.start.slice(0, 10) ? `–${timeOf(e.end)}` : ''}
                         </span>
                         <strong>{e.title}</strong>

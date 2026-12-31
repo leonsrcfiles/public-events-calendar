@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Events.Api.Data;
 using Events.Api.Models;
 using Events.Api.Services.Bot;
 
@@ -18,11 +19,16 @@ public record SuggestionResponse(
     string Confidence,
     string Notes,
     string Recurrence,
-    string EventLink)
+    string EventLink,
+    string Source,
+    IReadOnlyList<string> SourceCategories,
+    bool TimeUnknown)
 {
-    public static SuggestionResponse From(EventSuggestion s) =>
+    /// <param name="source">The source it came from (Source), if it wasn't a location's page and is still listed.</param>
+    public static SuggestionResponse From(EventSuggestion s, Source? source) =>
         new(s.Id, s.LocationId, s.Location, s.Title, s.Description, s.Category, s.Image, s.Start, s.End,
-            s.SourceUrl, s.Confidence, s.Notes, s.Recurrence, SuggestionBuilder.EventLinkOf(s));
+            s.SourceUrl, s.Confidence, s.Notes, s.Recurrence, SuggestionBuilder.EventLinkOf(s),
+            source?.Name ?? string.Empty, EventCategories.Parse(source?.Categories), s.TimeUnknown);
 }
 
 /// <summary>"Dismiss all": the suggestions the admin was looking at (only those, so ones a running check adds stay).</summary>
@@ -30,14 +36,21 @@ public record DismissManyRequest([Required, MaxLength(SuggestionLimits.MaxDismis
 
 public record DismissManyResponse(int Dismissed);
 
+/// <summary>"Add all": the suggestions the admin was looking at, added as they are.</summary>
+public record ApproveManyRequest([Required, MaxLength(SuggestionLimits.MaxApproveAtOnce)] List<Guid> Ids);
+
+/// <param name="Events">The new calendar events.</param>
+public record ApproveManyResponse(IReadOnlyList<EventResponse> Events);
+
 public static class SuggestionLimits
 {
     public const int MaxDismissAtOnce = 1000;
+    public const int MaxApproveAtOnce = 500;
 }
 
-/// <summary>Check one location (by id) or, when LocationId is null, all of them.</summary>
+/// <summary>Check one location or one source (by id), or everything when both are null.</summary>
 /// <param name="IncludeDismissed">Suggest again events the admin dismissed before.</param>
-public record BotRunRequest(int? LocationId, bool IncludeDismissed = false);
+public record BotRunRequest(int? LocationId, bool IncludeDismissed = false, int? SourceId = null);
 
 public record BotRunResponse(
     int Id,

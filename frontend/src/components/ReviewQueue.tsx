@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { botApi, suggestionsApi, type BotStatus, type Suggestion } from '../api/bot';
 import type { Category } from '../api/categories';
-import { imageSrc } from '../api/events';
+import { imageSrc, type CalendarEvent } from '../api/events';
 import type { Location } from '../api/locations';
+import { sourcesApi, type Source } from '../api/sources';
 import { categoryBackground, normalizeCategory, readableTextColor } from '../categories';
 import { describeRecurrence } from '../recurrence';
 
@@ -14,6 +15,8 @@ type Props = {
   onReview: (suggestion: Suggestion) => void;
   /** Tell the top bar how many are waiting. */
   onPendingChange: (count: number) => void;
+  /** "Add all" put these on the calendar. */
+  onAdded: (events: CalendarEvent[]) => void;
   onClose: () => void;
 };
 
@@ -22,6 +25,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function formatWhen(s: Suggestion) {
   const start = new Date(s.start);
   const date = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  if (s.timeUnknown) return `${date}, time not stated`;
   const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   return s.end ? `${date}, ${time(start)} – ${time(new Date(s.end))}` : `${date}, ${time(start)}`;
 }
@@ -31,13 +35,17 @@ const formatStamp = (utc: string) =>
 
 const hourLabel = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString('en-US', { hour: 'numeric' });
 
-export function ReviewQueue({ categories, locations, getAccessToken, onReview, onPendingChange, onClose }: Props) {
+export function ReviewQueue({ categories, locations, getAccessToken, onReview, onPendingChange, onAdded, onClose }: Props) {
   const [items, setItems] = useState<Suggestion[] | null>(null);
   const [status, setStatus] = useState<BotStatus | null>(null);
+  // What to check: '' for everything, a location's id, or "source:<id>".
   const [scope, setScope] = useState('');
+  const [sources, setSources] = useState<Source[]>([]);
   const [includeDismissed, setIncludeDismissed] = useState(false);
   // "Dismiss all" asks once more before it acts.
   const [confirmingDismissAll, setConfirmingDismissAll] = useState(false);
+  // The source whose finds "Add all" is about to add (it asks once more too).
+  const [confirmingAdd, setConfirmingAdd] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,6 +70,19 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     void refresh();
   }, [refresh]);
 
+  // The sources to pick from. Without them (an older backend) the list just shows locations.
+  useEffect(() => {
+    let cancelled = false;
+    tokenRef
+      .current()
+      .then((token) => sourcesApi.list(token))
+      .then((list) => !cancelled && setSources(list))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // While the bot is checking, refresh every few seconds so new finds appear.
   useEffect(() => {
     if (!status?.running) return;
@@ -83,7 +104,12 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     setBusy(true);
     setError(null);
     try {
-      await botApi.run(scope ? Number(scope) : null, await getAccessToken(), includeDismissed);
+      const target = scope.startsWith('source:')
+        ? { sourceId: Number(scope.slice(7)) }
+        : scope
+          ? { locationId: Number(scope) }
+          : {};
+      await botApi.run(target, await getAccessToken(), includeDismissed);
       setIncludeDismissed(false); // a one-off: the next check skips dismissed events again
       await refresh();
     } catch (err) {
@@ -122,11 +148,33 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     }
   }
 
+  async function addAll(source: string) {
+    const ids = items?.filter((s) => s.source === source).map((s) => s.id) ?? [];
+    if (ids.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { events } = await suggestionsApi.approveMany(ids, await getAccessToken());
+      onAdded(events);
+      setConfirmingAdd(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Add all failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Sources with finds waiting, each with an "Add all" button. (A location's finds are reviewed one by one.)
+  const waitingSources = [...new Set(items?.map((s) => s.source).filter((name): name is string => !!name))];
+  const addingItems = items?.filter((s) => s.source === confirmingAdd) ?? [];
+  const addingUntimed = addingItems.filter((s) => s.timeUnknown).length;
+
   const checkable = locations.filter((l) => l.eventsUrl || l.instagram);
   const run = status?.lastRun;
   let statusText = 'The bot hasn’t checked yet.';
   if (status?.running && run) {
-    statusText = `Checking ${run.scope.toLowerCase() === 'all locations' ? 'all events pages' : run.scope}… ${plural(run.postsRead, 'page')} read, ${plural(run.eventsFound, 'event')} found so far.`;
+    statusText = `Checking ${run.scope.toLowerCase() === 'all locations' ? 'everything' : run.scope}… ${plural(run.postsRead, 'page')} read, ${plural(run.eventsFound, 'event')} found so far.`;
   } else if (run?.finishedUtc) {
     statusText = `Last checked ${formatStamp(run.finishedUtc)}: ${plural(run.postsRead, 'page')} read, ${plural(run.eventsFound, 'event')} found${run.errors ? `, ${plural(run.errors, 'problem')}` : ''}.`;
   }
@@ -136,11 +184,11 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     <div className="category-manager review-queue event-form">
       <h2>To review</h2>
       <p className="manager-hint">
-        Events the bot found on your locations’ events pages and Instagram posts. Nothing goes on the calendar until
-        you add it.
+        Events the bot found on your locations’ events pages and Instagram posts, and on your sources. Nothing goes on
+        the calendar until you add it.
       </p>
 
-      <h3>Events pages and Instagram</h3>
+      <h3>Events pages, Instagram and sources</h3>
       {status && !status.instagramReady && locations.some((l) => l.instagram) && (
         <p className="manager-hint">Instagram isn’t connected yet, so checks skip Instagram accounts.</p>
       )}
@@ -148,13 +196,24 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
         <span className="bot-status">
           {statusText} {schedule}
         </span>
-        <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Which locations to check">
-          <option value="">All events pages and Instagram</option>
-          {checkable.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name}
-            </option>
-          ))}
+        <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="What to check">
+          <option value="">Everything</option>
+          <optgroup label="Locations">
+            {checkable.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </optgroup>
+          {sources.length > 0 && (
+            <optgroup label="Sources">
+              {sources.map((s) => (
+                <option key={s.id} value={`source:${s.id}`}>
+                  {s.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         <label
           className="bot-include-dismissed"
@@ -198,6 +257,32 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
           </button>
         )}
       </div>
+      {waitingSources.length > 0 && confirmingAdd === null && (
+        <div className="add-all-bar">
+          {waitingSources.map((name) => (
+            <button key={name} type="button" className="row-button" onClick={() => setConfirmingAdd(name)} disabled={busy || status?.running}>
+              Add all {items?.filter((s) => s.source === name).length} from {name}
+            </button>
+          ))}
+        </div>
+      )}
+      {confirmingAdd !== null && addingItems.length > 0 && (
+        <div className="dismiss-all-confirm" role="alert">
+          <span>
+            Put {plural(addingItems.length, 'event')} from {confirmingAdd} on the calendar now, just as they’re listed
+            here?
+            {addingUntimed > 0 &&
+              ` ${addingUntimed === addingItems.length ? 'None has' : `${addingUntimed} don’t have`} a start time, so visitors see “See flyer for time”.`}{' '}
+            Dismiss any you don’t want first. You can edit or delete each one afterwards.
+          </span>
+          <button type="button" className="row-button" onClick={() => void addAll(confirmingAdd)} disabled={busy}>
+            {busy ? 'Adding…' : `Add ${addingItems.length}`}
+          </button>
+          <button type="button" className="row-button quiet" onClick={() => setConfirmingAdd(null)} disabled={busy}>
+            Cancel
+          </button>
+        </div>
+      )}
       {items && items.length > 1 && confirmingDismissAll && (
         <div className="dismiss-all-confirm" role="alert">
           <span>
@@ -244,6 +329,7 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
                       </span>
                     )}
                   </span>
+                  {s.source && <span className="suggestion-source">Found on {s.source}</span>}
                   {s.description && <span className="suggestion-description">{s.description}</span>}
                   {(s.notes || s.confidence === 'low') && (
                     <span className={`suggestion-notes ${s.confidence === 'low' ? 'is-low' : ''}`}>

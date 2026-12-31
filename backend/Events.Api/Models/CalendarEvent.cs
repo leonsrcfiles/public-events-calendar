@@ -23,6 +23,9 @@ public class CalendarEvent
     public DateTime Start { get; set; }
     public DateTime? End { get; set; }
 
+    // The start time isn't known (it's only on the flyer, say): Start's time is a 9 PM placeholder that visitors don't see.
+    public bool TimeUnknown { get; set; }
+
     // How the event repeats (see Services/Recurrence.cs), e.g. FREQ=WEEKLY;BYDAY=TH, or empty for a one-off.
     // Start/End are then the first date's times.
     public string Recurrence { get; set; } = string.Empty;

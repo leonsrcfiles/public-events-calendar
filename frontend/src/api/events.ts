@@ -16,6 +16,8 @@ export type CalendarEvent = {
   /** Local Seattle time without offset, e.g. 2026-12-09T10:00:00 */
   start: string;
   end: string | null;
+  /** The start time isn't known: `start`'s time is a placeholder that isn't shown. (Missing from an older backend.) */
+  timeUnknown?: boolean;
   color: string;
   /** How it repeats (see src/recurrence.ts), e.g. FREQ=WEEKLY;BYDAY=TH, or '' for a one-off. start/end are then the first date's. */
   recurrence: string;

@@ -25,6 +25,7 @@ import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm, type DayEvent } from './components/EventForm';
 import { LocationManager } from './components/LocationManager';
+import { SourceManager } from './components/SourceManager';
 import { TaglineManager } from './components/TaglineManager';
 import { taglinesApi, type Tagline } from './api/taglines';
 import { pickTagline, rememberedTagline } from './taglines';
@@ -58,6 +59,9 @@ function expand(list: CalendarEvent[], from: string, to: string): Shown[] {
 
 // An event's first date, to show it after saving.
 const firstShown = (e: CalendarEvent): Shown | null => expand([e], e.start.slice(0, 10), addDays(e.start, 800))[0] ?? null;
+
+// Shown instead of a start time that isn't known.
+const unknownTime = (event: CalendarEvent) => (event.image ? 'See flyer for time' : 'Time TBA');
 
 // suggestion: the form is adding an event the bot found. detach: changing one date of a repeating event.
 type FormState = { event: CalendarEvent | null; initialDate?: string; suggestion?: Suggestion; detach?: Shown } | null;
@@ -136,6 +140,7 @@ function App() {
   const [managingCategories, setManagingCategories] = useState(false);
   const [locations, setLocations] = useState<Location[]>([]);
   const [managingLocations, setManagingLocations] = useState(false);
+  const [managingSources, setManagingSources] = useState(false);
   // Taglines (admin list) and the one this visitor sees: kept for the session and the day (see taglines.ts).
   const [taglines, setTaglines] = useState<Tagline[]>([]);
   const [managingTaglines, setManagingTaglines] = useState(false);
@@ -285,6 +290,7 @@ function App() {
         title: e.title,
         start: e.start,
         end: e.end,
+        timeUnknown: e.timeUnknown,
         location: e.location ?? '',
         fill: categoryBackground(eventColors(e)),
       }));
@@ -416,17 +422,20 @@ function App() {
 
   // The event form, filled in from an event the bot found.
   function draftFrom(s: Suggestion): EventInputData {
-    const category = categoryByName.get(normalizeCategory(s.category));
+    // The bot's pick first (it colors the event), then the ones its source adds.
+    const names = [s.category, ...(s.sourceCategories ?? [])].map(normalizeCategory).filter((n) => categoryByName.has(n));
+    const category = categoryByName.get(names[0] ?? '');
     return {
       title: s.title,
       description: s.description,
       location: s.location,
       category: category?.name ?? '',
-      categories: category ? [category.name] : [],
+      categories: [...new Set(names)],
       image: s.image,
       link: s.eventLink ?? '',
       start: s.start,
       end: s.end,
+      timeUnknown: s.timeUnknown ?? false,
       color: category?.color ?? '#ffffff',
       recurrence: s.recurrence ?? '',
       excludedDates: [],
@@ -571,6 +580,9 @@ function App() {
                 </button>
                 <button className="link-button" onClick={() => setManagingLocations(true)}>
                   Locations
+                </button>
+                <button className="link-button" onClick={() => setManagingSources(true)}>
+                  Sources
                 </button>
                 <button className="link-button" onClick={() => setReviewing(true)}>
                   To review{pendingCount > 0 && <span className="review-count">{pendingCount}</span>}
@@ -726,7 +738,11 @@ function App() {
                     eventContent={(arg) =>
                       isListView ? (
                         <span className="list-event">
-                          <span className="list-event-time">{arg.timeText}</span>
+                          <span className="list-event-time">
+                            {(arg.event.extendedProps.source as CalendarEvent).timeUnknown
+                              ? unknownTime(arg.event.extendedProps.source as CalendarEvent)
+                              : arg.timeText}
+                          </span>
                           <span className="list-event-title">{arg.event.title}</span>
                           <span className="list-event-location">{arg.event.extendedProps.location}</span>
                           <span className="list-event-categories">
@@ -741,7 +757,9 @@ function App() {
                       ) : (
                         <span className="block-event">
                           <span className="block-event-title">
-                            {arg.timeText && <span className="block-event-time">{arg.timeText}</span>}
+                            {arg.timeText && !(arg.event.extendedProps.source as CalendarEvent).timeUnknown && (
+                              <span className="block-event-time">{arg.timeText}</span>
+                            )}
                             {arg.event.title}
                           </span>
                           {arg.event.extendedProps.location && (
@@ -851,8 +869,16 @@ function App() {
               <div className="event-detail">
                 <strong>Date & Time</strong>
                 <span>
-                  {formatEventDate(selectedEvent.start)}
-                  {selectedEvent.end && ` – ${formatEventDate(selectedEvent.end)}`}
+                  {selectedEvent.timeUnknown ? (
+                    <>
+                      {formatDay(selectedEvent.start.slice(0, 10))} · {unknownTime(selectedEvent)}
+                    </>
+                  ) : (
+                    <>
+                      {formatEventDate(selectedEvent.start)}
+                      {selectedEvent.end && ` – ${formatEventDate(selectedEvent.end)}`}
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -984,6 +1010,18 @@ function App() {
         </div>
       )}
 
+      {managingSources && admin.isAdmin && (
+        <div className="modal-backdrop">
+          <div className="event-modal wide">
+            <SourceManager
+              categories={categories}
+              getAccessToken={admin.getAccessToken}
+              onClose={() => setManagingSources(false)}
+            />
+          </div>
+        </div>
+      )}
+
       {reviewing && admin.isAdmin && !form && (
         <div className="modal-backdrop">
           <div className="event-modal wide">
@@ -996,6 +1034,7 @@ function App() {
                 setForm({ event: null, suggestion });
               }}
               onPendingChange={setPendingCount}
+              onAdded={(added) => setEvents((current) => [...current, ...added])}
               onClose={() => setReviewing(false)}
             />
           </div>

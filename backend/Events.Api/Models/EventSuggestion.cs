@@ -8,6 +8,10 @@ public class EventSuggestion
 
     // The location whose posts it came from (no foreign key, like events).
     public int? LocationId { get; set; }
+
+    // The source it came from (see Source), when it wasn't a location's own page.
+    public int? SourceId { get; set; }
+
     public string Location { get; set; } = string.Empty;
 
     public required string Title { get; set; }
@@ -26,6 +30,9 @@ public class EventSuggestion
     // Seattle wall-clock time, like CalendarEvent.
     public DateTime Start { get; set; }
     public DateTime? End { get; set; }
+
+    // The page didn't state a time, so Start's is a placeholder (see CalendarEvent.TimeUnknown).
+    public bool TimeUnknown { get; set; }
 
     // Repeat rule when the event repeats (see Services/Recurrence.cs), or empty. Start is then the next date.
     public string Recurrence { get; set; } = string.Empty;
