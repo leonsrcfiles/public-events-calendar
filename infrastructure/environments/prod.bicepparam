@@ -28,8 +28,8 @@ param emailUsername = 'seattlequeercalendar@gmail.com'
 // Images and calendar data on Cloudflare R2 (docs/DEPLOY.md, "Public files on Cloudflare R2"). In this order:
 //   1. fill in r2AccountId   2. run infrastructure/scripts/move-to-r2.ps1   3. useR2 = true and push
 //   4. once the site works from R2: azureFilesPublic = false and push
-param useR2 = false
-param r2AccountId = ''
+param useR2 = true
+param r2AccountId = '3b6766fc08d6c3a0609fbeb74ac44682'
 param r2Bucket = 'lqc-prod-public'
 param r2PublicUrl = 'https://files.leonsqueercalendar.com'
 param azureFilesPublic = true
