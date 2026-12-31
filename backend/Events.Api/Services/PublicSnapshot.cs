@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Azure;
-using Azure.Storage.Blobs.Models;
 using Events.Api.Contracts;
 using Events.Api.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -11,7 +9,7 @@ using Microsoft.Extensions.Options;
 namespace Events.Api.Services;
 
 // Writes what the public calendar shows (the same JSON as GET /api/events, /api/categories, /api/locations and
-// /api/taglines) to the public blob container as data/events.json, data/categories.json, data/locations.json and
+// /api/taglines) to the public files (PublicStorage) as data/events.json, data/categories.json, data/locations.json and
 // data/taglines.json.
 // Visitors' browsers read these files instead of calling the API, so the API and the database (which pause when
 // idle to stay inside Azure's free allowances) only wake up for admins, the contact form and the daily bot.
@@ -23,6 +21,8 @@ public class PublicSnapshot(
     ILogger<PublicSnapshot> logger)
 {
     public const string DataFolder = "data/";
+    public const string ContentType = "application/json; charset=utf-8";
+    public const string CacheControl = "no-cache";
 
     // How long ReadAsync keeps a file in memory. (The bot job writes the files from another process.)
     private static readonly TimeSpan KeepFor = TimeSpan.FromMinutes(1);
@@ -31,7 +31,7 @@ public class PublicSnapshot(
     private readonly SemaphoreSlim gate = new(1, 1);
     private int requested;
 
-    public bool Enabled => storage.Container is not null;
+    public bool Enabled => storage.Files is not null;
 
     /// <summary>The snapshot file with the same JSON as a public list endpoint, or null for any other path.</summary>
     public static string? FileFor(PathString path) => path.Value?.TrimEnd('/').ToLowerInvariant() switch
@@ -46,25 +46,17 @@ public class PublicSnapshot(
     /// <summary>A published file's content, or null when it hasn't been published yet.</summary>
     public async Task<byte[]?> ReadAsync(string file, CancellationToken ct = default)
     {
-        if (storage.Container is null) return null;
+        if (storage.Files is null) return null;
         if (copies.TryGetValue(file, out var copy) && DateTime.UtcNow - copy.ReadUtc < KeepFor) return copy.Content;
-        try
-        {
-            var download = await storage.Container.GetBlobClient(DataFolder + file).DownloadContentAsync(ct);
-            var content = download.Value.Content.ToArray();
-            copies[file] = (content, DateTime.UtcNow);
-            return content;
-        }
-        catch (RequestFailedException ex) when (ex.Status == StatusCodes.Status404NotFound)
-        {
-            return null;
-        }
+        if (await storage.Files.ReadAsync(DataFolder + file, ct) is not { } content) return null;
+        copies[file] = (content, DateTime.UtcNow);
+        return content;
     }
 
     /// <summary>Writes the snapshot. Requests that arrive while one is being written are folded into one more write.</summary>
     public async Task PublishAsync(CancellationToken ct = default)
     {
-        if (storage.Container is null) return;
+        if (storage.Files is null) return;
 
         Interlocked.Increment(ref requested);
         await gate.WaitAsync(ct);
@@ -116,16 +108,8 @@ public class PublicSnapshot(
 
     private async Task UploadAsync(string file, byte[] content, CancellationToken ct)
     {
-        using var stream = new MemoryStream(content, writable: false);
-        await storage.Container!.GetBlobClient(DataFolder + file).UploadAsync(stream, new BlobUploadOptions
-        {
-            HttpHeaders = new BlobHttpHeaders
-            {
-                ContentType = "application/json; charset=utf-8",
-                // Browsers check for a newer copy on every visit (a cheap 304 when nothing changed).
-                CacheControl = "no-cache",
-            },
-        }, ct);
+        // no-cache: browsers check for a newer copy on every visit (a cheap 304 when nothing changed).
+        await storage.Files!.WriteAsync(DataFolder + file, content, ContentType, CacheControl, ct);
         copies[file] = (content, DateTime.UtcNow);
     }
 }

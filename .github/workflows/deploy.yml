@@ -4,7 +4,8 @@
 # Needs, per GitHub environment (Settings > Environments > prod), see docs/DEPLOY.md:
 #   variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID  (printed by infrastructure/scripts/bootstrap.ps1)
 #   secrets:   EMAIL_PASSWORD (Gmail app password), INSTAGRAM_ACCESS_TOKEN (optional, Meta system user token),
-#              REGISTRY_USERNAME + REGISTRY_PASSWORD (only if the image package is private)
+#              REGISTRY_USERNAME + REGISTRY_PASSWORD (only if the image package is private),
+#              R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY (when useR2 = true in the .bicepparam file)
 name: Deploy
 
 on:
@@ -82,7 +83,17 @@ jobs:
           INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
+          # Without these the API can't start: stop before touching the live site.
+          params="infrastructure/environments/$ENVIRONMENT.bicepparam"
+          if grep -Eq '^param useR2 = true' "$params"; then
+            if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || grep -Eq "^param r2AccountId = ''" "$params"; then
+              echo "::error::useR2 is on, but the R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY secrets or r2AccountId are missing (see docs/DEPLOY.md)."
+              exit 1
+            fi
+          fi
           outputs=$(az deployment group create \
             --resource-group "rg-$APP_NAME-$ENVIRONMENT" \
             --name main \

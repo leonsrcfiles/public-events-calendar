@@ -5,7 +5,7 @@ on every push to `main`. Target cost: **$0/month** (plus the domain), with a $5 
 
 ```
 Visitors ─► Static Web App (Free)            the React site, on leonsqueercalendar.com
-         └► Blob Storage, container "public"   data/*.json (calendar snapshot) + images/*
+         └► Cloudflare R2 or Blob Storage      data/*.json (calendar snapshot) + images/*
 Admins   ─► Container App "API" (scales to 0) ─► Azure SQL "events" (free offer, pauses when idle)
 Daily    ─► Container Apps Job "bot" (same image, --run-bot), 15:00 UTC
 ```
@@ -137,11 +137,48 @@ What protects the site already:
 Switch `@` back to *DNS only* afterwards: Azure can only renew the site's certificate while the name points
 straight at it.
 
-**Not covered:** the storage account (`data/*.json` and `images/*`) is reached at its own Azure address, which
-Cloudflare can't sit in front of. Downloads past 100 GB a month are billed (about $0.09 per GB), there is no
+**Not covered until the files are on R2 (next section):** the storage account (`data/*.json` and `images/*`) is reached
+at its own Azure address, which Cloudflare can't sit in front of. Downloads past 100 GB a month are billed (about $0.09 per GB), there is no
 automatic stop, and the budget email can arrive hours late. Emergency stop, which also blanks the calendar:
 `az storage account update -n <stlqcprod...> -g rg-lqc-prod --allow-blob-public-access false`
 (the next deploy, or the same command with `true`, turns it back on).
+
+## Public files on Cloudflare R2
+
+Images and calendar data can live in Cloudflare R2 instead of Azure: downloads from R2 are free, and Cloudflare can limit
+them per visitor. Nothing changes until step 5.
+
+1. **Turn on R2:** Cloudflare dashboard > Storage & databases > R2 > Overview, and go through its checkout.
+2. **Make the bucket** `lqc-prod-public` (no jurisdiction). In its Settings:
+   - *Custom Domains* > Add > `files.leonsqueercalendar.com` > Connect Domain. Wait until it says Active.
+   - *CORS Policy* > Add > JSON tab:
+     ```json
+     [
+       {
+         "AllowedOrigins": ["https://leonsqueercalendar.com", "https://*.azurestaticapps.net"],
+         "AllowedMethods": ["GET", "HEAD"],
+         "MaxAgeSeconds": 3600
+       }
+     ]
+     ```
+   - Leave the *Public Development URL* (r2.dev) off.
+3. **Make a key:** R2 > Overview > API Tokens > Manage > Create Account API token: *Object Read & Write*, only the bucket
+   `lqc-prod-public`, no expiry. Keep the page open: the secret is shown once. Never put it in a file or a chat.
+4. **Copy the files.** Put the account id (on R2 > Overview) in `r2AccountId` in
+   `infrastructure/environments/prod.bicepparam`, then in PowerShell, from the repository root:
+   ```powershell
+   az login
+   ./infrastructure/scripts/move-to-r2.ps1 -Environment prod
+   ```
+   It asks for the key, copies everything, and checks that `files.leonsqueercalendar.com` answers as it should.
+   Then add the key to GitHub: Settings > Environments > prod > secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+5. **Switch:** `param useR2 = true` in the same file, and push. When it's deployed, check the calendar and a flyer, and add
+   an event with an image. To go back: `useR2 = false` and push (changes made meanwhile stay in R2).
+6. **Catch up and close Azure:** run `move-to-r2.ps1` once more (it copies only what's missing), then set
+   `param azureFilesPublic = false` and push. The old copies stay in Azure, but nobody can download them.
+7. **Limit downloads per visitor:** Cloudflare > leonsqueercalendar.com > Security > Security rules > Create rule > Rate
+   limiting rule: URI Path *starts with* `/`, 50 requests per 10 seconds, action Block for 10 seconds. (Only `files.` and `www.`
+   go through Cloudflare, so that's all it applies to.)
 
 ## Adding a staging environment later
 

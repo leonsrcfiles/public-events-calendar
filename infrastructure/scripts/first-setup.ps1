@@ -58,7 +58,7 @@ Write-Host "Database firewall open to $ip for this script."
 $env:ASPNETCORE_ENVIRONMENT = 'Production'
 $env:Database__Provider = 'SqlServer'
 $env:ConnectionStrings__Events = "Server=tcp:$($o.sqlServerFqdn.value),1433;Database=$($o.databaseName.value);Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60"
-$env:PublicStorage__ContainerUrl = $o.publicDataUrl.value
+$env:PublicStorage__ContainerUrl = $o.azureFilesUrl.value
 $env:EventBot__DailyEnabled = 'false'
 # Sign in to SQL and Storage as your `az login` account (not another account signed in to Visual Studio).
 $env:AZURE_TOKEN_CREDENTIALS = 'AzureCliCredential'

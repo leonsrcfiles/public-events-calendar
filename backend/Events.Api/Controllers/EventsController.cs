@@ -252,7 +252,7 @@ public class EventsController(EventsDbContext db, EventImages images, ILogger<Ev
         {
             await images.DeleteAsync(image, ct);
         }
-        catch (Exception ex) when (ex is IOException or Azure.RequestFailedException)
+        catch (Exception ex) when (ex is IOException or HttpRequestException or Azure.RequestFailedException)
         {
             logger.LogWarning(ex, "Couldn't delete image {Image}", image);
         }

@@ -25,6 +25,17 @@ param budgetStartDate = '2026-12-01'
 
 param emailUsername = 'seattlequeercalendar@gmail.com'
 
+// Images and calendar data on Cloudflare R2 (docs/DEPLOY.md, "Public files on Cloudflare R2"). In this order:
+//   1. fill in r2AccountId   2. run infrastructure/scripts/move-to-r2.ps1   3. useR2 = true and push
+//   4. once the site works from R2: azureFilesPublic = false and push
+param useR2 = false
+param r2AccountId = ''
+param r2Bucket = 'lqc-prod-public'
+param r2PublicUrl = 'https://files.leonsqueercalendar.com'
+param azureFilesPublic = true
+param r2AccessKeyId = readEnvironmentVariable('R2_ACCESS_KEY_ID', '')
+param r2SecretAccessKey = readEnvironmentVariable('R2_SECRET_ACCESS_KEY', '')
+
 // Set by the deploy workflow (from GitHub secrets / the image it built). Never put secrets in this file.
 param apiImage = readEnvironmentVariable('API_IMAGE', 'mcr.microsoft.com/k8se/quickstart:latest')
 param emailPassword = readEnvironmentVariable('EMAIL_PASSWORD', '')

@@ -51,7 +51,7 @@ builder.Services.AddDbContext<EventsDbContext>(options =>
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.Section));
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
-// ---------- Public files: event images and the calendar snapshot (Blob Storage in Azure, images on disk locally) ----------
+// ---------- Public files: event images and the calendar snapshot (R2 or Blob Storage on the live site, images on disk locally) ----------
 builder.Services.AddSingleton<PublicStorage>();
 builder.Services.AddSingleton<EventImages>();
 builder.Services.AddSingleton<PublicSnapshot>();
@@ -136,7 +136,7 @@ var database = app.Services.GetRequiredService<DatabaseStartup>();
 // One-off Azure setup commands (see Data/AzureSetupCommands.cs), run from an admin's computer.
 if (args.Length > 0 && AzureSetupCommands.Names.Contains(args[0]))
 {
-    await database.EnsureReadyAsync();
+    if (args[0] != AzureSetupCommands.CopyToR2) await database.EnsureReadyAsync();
     return await AzureSetupCommands.RunAsync(args[0], app);
 }
 

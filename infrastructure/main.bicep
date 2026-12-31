@@ -3,7 +3,7 @@
 //   az deployment group create -g rg-lqc-prod -f infrastructure/main.bicep -p infrastructure/environments/prod.bicepparam
 //
 //   Visitors ──► Static Web App (free)  ──► the React site
-//            └─► Blob Storage "public"  ──► data/*.json (calendar snapshot) + images/*
+//            └─► Cloudflare R2 (useR2), or Blob Storage "public"  ──► data/*.json (calendar snapshot) + images/*
 //   Admins   ──► Container App (API, scales to zero) ──► Azure SQL (free offer, pauses when idle)
 //   On demand ─► Container Apps Job (same image, --run-bot; started by hand, no schedule)
 //
@@ -63,6 +63,21 @@ param emailPassword string = ''
 @secure()
 param instagramAccessToken string = ''
 
+@description('Keep the public files (images and calendar data) in Cloudflare R2, which has no charge for downloads, instead of Azure Blob Storage. Copy the files first: see "Public files on Cloudflare R2" in docs/DEPLOY.md.')
+param useR2 bool = false
+@description('Cloudflare account id (R2 > Overview). Not a secret.')
+param r2AccountId string = ''
+param r2Bucket string = ''
+@description('The bucket\'s own domain, e.g. https://files.leonsqueercalendar.com')
+param r2PublicUrl string = ''
+@secure()
+param r2AccessKeyId string = ''
+@secure()
+param r2SecretAccessKey string = ''
+
+@description('Whether anyone may download the files in Azure Blob Storage. Turn off once the site runs on R2: downloads from Azure cost money past 100 GB a month.')
+param azureFilesPublic bool = true
+
 @description('Most vCores the database may use (serverless). The free offer covers 100,000 vCore-seconds a month.')
 param sqlMaxVCores int = 1
 
@@ -109,9 +124,9 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     accessTier: 'Hot'
     minimumTlsVersion: 'TLS1_2'
     supportsHttpsTrafficOnly: true
-    // Anyone may READ the "public" container (it only holds what the public site shows). Writing needs Entra ID:
-    // account keys are turned off.
-    allowBlobPublicAccess: true
+    // Anyone may READ the "public" container (it only holds what the public site shows), unless the site has moved to
+    // R2 (azureFilesPublic = false). Writing needs Entra ID: account keys are turned off.
+    allowBlobPublicAccess: azureFilesPublic
     allowSharedKeyAccess: false
   }
 }
@@ -143,9 +158,12 @@ resource publicContainer 'Microsoft.Storage/storageAccounts/blobServices/contain
   parent: blobService
   name: 'public'
   properties: {
-    publicAccess: 'Blob'
+    publicAccess: azureFilesPublic ? 'Blob' : 'None'
   }
 }
+
+var azureFilesUrl = '${storage.properties.primaryEndpoints.blob}${publicContainer.name}'
+var publicFilesUrl = useR2 ? r2PublicUrl : azureFilesUrl
 
 // ---------------------------------------------------------------- Identity the API and bot job run as
 
@@ -272,7 +290,13 @@ resource containerEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
 var secrets = concat(
   empty(emailPassword) ? [] : [{ name: 'email-password', value: emailPassword }],
   empty(instagramAccessToken) ? [] : [{ name: 'instagram-access-token', value: instagramAccessToken }],
-  empty(registryPassword) ? [] : [{ name: 'registry-password', value: registryPassword }]
+  empty(registryPassword) ? [] : [{ name: 'registry-password', value: registryPassword }],
+  useR2
+    ? [
+        { name: 'r2-access-key-id', value: r2AccessKeyId }
+        { name: 'r2-secret-access-key', value: r2SecretAccessKey }
+      ]
+    : []
 )
 
 var registries = empty(registryPassword)
@@ -292,7 +316,7 @@ var appSettings = concat(
     { name: 'AZURE_CLIENT_ID', value: apiIdentity.properties.clientId }
     { name: 'Database__Provider', value: 'SqlServer' }
     { name: 'ConnectionStrings__Events', value: sqlConnectionString }
-    { name: 'PublicStorage__ContainerUrl', value: '${storage.properties.primaryEndpoints.blob}${publicContainer.name}' }
+    { name: 'PublicStorage__ContainerUrl', value: azureFilesUrl }
     { name: 'AzureAd__TenantId', value: entraTenantId }
     { name: 'AzureAd__ClientId', value: entraClientId }
     { name: 'Email__Username', value: emailUsername }
@@ -302,7 +326,16 @@ var appSettings = concat(
   ],
   map(range(0, length(customDomains)), i => { name: 'Cors__AllowedOrigins__${i + 1}', value: 'https://${customDomains[i]}' }),
   empty(emailPassword) ? [] : [{ name: 'Email__Password', secretRef: 'email-password' }],
-  empty(instagramAccessToken) ? [] : [{ name: 'EventBot__Instagram__AccessToken', secretRef: 'instagram-access-token' }]
+  empty(instagramAccessToken) ? [] : [{ name: 'EventBot__Instagram__AccessToken', secretRef: 'instagram-access-token' }],
+  useR2
+    ? [
+        { name: 'PublicStorage__R2__AccountId', value: r2AccountId }
+        { name: 'PublicStorage__R2__Bucket', value: r2Bucket }
+        { name: 'PublicStorage__R2__PublicUrl', value: r2PublicUrl }
+        { name: 'PublicStorage__R2__AccessKeyId', secretRef: 'r2-access-key-id' }
+        { name: 'PublicStorage__R2__SecretAccessKey', secretRef: 'r2-secret-access-key' }
+      ]
+    : []
 )
 
 resource api 'Microsoft.App/containerApps@2024-03-01' = {
@@ -440,7 +473,7 @@ module dashboard 'modules/dashboard.bicep' = {
     siteHostname: site.properties.defaultHostname
     customDomains: customDomains
     storageId: storage.id
-    publicDataUrl: '${storage.properties.primaryEndpoints.blob}${publicContainer.name}'
+    publicDataUrl: publicFilesUrl
     databaseId: database.id
     apiId: api.id
     apiUrl: 'https://${api.properties.configuration.ingress.fqdn}'
@@ -456,7 +489,8 @@ module dashboard 'modules/dashboard.bicep' = {
 output staticWebAppName string = site.name
 output siteHostname string = site.properties.defaultHostname
 output apiUrl string = 'https://${api.properties.configuration.ingress.fqdn}'
-output publicDataUrl string = '${storage.properties.primaryEndpoints.blob}${publicContainer.name}'
+output publicDataUrl string = publicFilesUrl
+output azureFilesUrl string = azureFilesUrl
 output storageAccountName string = storage.name
 output sqlServerName string = sqlServer.name
 output sqlServerFqdn string = sqlServer.properties.fullyQualifiedDomainName
