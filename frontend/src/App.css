@@ -253,17 +253,11 @@ a.public-label:focus-visible {
 
 .content-grid {
   display: grid;
-  /* One column: the calendar full width, "Coming up" in its own panel below it (Dec 25, Leon's request) */
   grid-template-columns: minmax(0, 1fr);
   gap: 28px;
 }
 
-.upcoming-panel {
-  align-self: start;
-}
-
-.calendar-panel,
-.upcoming-panel {
+.calendar-panel {
   position: relative;
   background: var(--ink-2);
   border: 1px solid var(--line-strong);
@@ -288,14 +282,6 @@ a.public-label:focus-visible {
   font-size: clamp(30px, 3.6vw, 44px);
   line-height: 1;
   color: var(--white);
-}
-
-/* "Coming up" matches the calendar's Month Year title (.cal-title) */
-.upcoming-panel .panel-heading h2 {
-  font-weight: 700;
-  font-stretch: 100%;
-  letter-spacing: -0.01em;
-  font-size: clamp(22px, 2.4vw, 30px);
 }
 
 /* Strip of masking tape */
@@ -685,103 +671,6 @@ a.public-label:focus-visible {
 .block-event-location {
   font-size: 0.85em;
   opacity: 0.8;
-}
-
-/* ───────────── Coming up list ───────────── */
-
-.upcoming-list {
-  display: flex;
-  flex-direction: column;
-}
-
-/* Wider screens: the upcoming events side by side, as many columns as fit (up to five) */
-@media (min-width: 901px) {
-  .upcoming-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-    column-gap: 28px;
-  }
-
-  .upcoming-list .upcoming-event {
-    border-bottom: none;
-  }
-}
-
-.upcoming-event {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-  padding: 16px 0;
-  border: none;
-  border-bottom: 1px dashed var(--line);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  width: 100%;
-  color: inherit;
-}
-
-.upcoming-event:last-child {
-  border-bottom: none;
-}
-
-.date-stub {
-  flex: 0 0 56px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 6px 0 8px;
-  border: 1px solid var(--line-strong);
-  background: var(--ink);
-  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
-}
-
-.date-stub-month {
-  font-size: 9px;
-  letter-spacing: 2.5px;
-  color: var(--smoke);
-}
-
-.date-stub-day {
-  font-family: var(--font-sans);
-  font-variant-numeric: lining-nums;
-  font-weight: 800;
-  font-size: 28px;
-  line-height: 1;
-  color: var(--white);
-}
-
-.upcoming-event:hover .date-stub {
-  background: var(--white);
-  box-shadow: 0 0 18px rgba(255, 255, 255, 0.45);
-}
-
-.upcoming-event:hover .date-stub-day,
-.upcoming-event:hover .date-stub-month {
-  color: var(--ink);
-}
-
-.upcoming-event-content {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.upcoming-event-content strong {
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--white);
-}
-
-.upcoming-event-content > span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  color: var(--smoke);
 }
 
 .event-dot {
@@ -1267,8 +1156,7 @@ div.color-field {
     --cal-day-height: 72px;
   }
 
-  .calendar-panel,
-  .upcoming-panel {
+  .calendar-panel {
     padding: 16px;
   }
 
@@ -1349,6 +1237,52 @@ div.color-field {
 .footer-link:hover {
   color: var(--white);
   text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+}
+
+/* Admins only: on a phone or tablet the top bar is two lines, tabs + Add event + Sign out over the admin links.
+   On a wide screen everything stays on one line. */
+.admin-links {
+  display: contents;
+}
+
+@media (max-width: 1150px) {
+  .topbar.is-admin {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 0;
+    padding-top: 6px;
+  }
+
+  .is-admin .topbar-actions {
+    display: contents;
+  }
+
+  .is-admin .small-button {
+    margin-left: auto;
+  }
+
+  .is-admin .admin-links {
+    order: 1;
+    flex: 1 0 100%;
+    display: flex;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+  }
+
+  .is-admin .admin-links .link-button {
+    min-height: 40px;
+    padding: 0 2px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    white-space: nowrap;
+  }
+}
+
+/* Tablets: keep the Add event button off the line below it (on phones the taller tabs already do) */
+@media (min-width: 601px) and (max-width: 1150px) {
+  .is-admin .admin-links {
+    margin-top: 6px;
+  }
 }
 
 .top-nav a[aria-current='page'] {
@@ -2674,10 +2608,6 @@ div.color-field {
     border-right: none;
   }
 
-  .upcoming-panel {
-    margin: 0 12px;
-  }
-
   .calendar-panel .cal-toolbar {
     padding: 0 12px;
   }
@@ -2843,15 +2773,13 @@ a.public-label:focus-visible {
 }
 
 /* Panels: thick white frame with a pink and a cyan misprint behind it */
-.calendar-panel,
-.upcoming-panel {
+.calendar-panel {
   border: 2px solid var(--white);
   box-shadow: 6px 6px 0 var(--misprint-pink), 12px 12px 0 var(--misprint-cyan);
 }
 
 /* Headings: black type on a white strip, level, with a cyan misprint */
-.cal-title,
-.upcoming-panel .panel-heading h2 {
+.cal-title {
   display: inline-block;
   padding: 2px 12px 0;
   background: var(--white);
@@ -2884,12 +2812,7 @@ a.public-label:focus-visible {
 
 /* Phones: the panels run edge to edge, so the misprint sits below them instead of off the right side */
 @media (max-width: 600px) {
-  .calendar-panel,
-  .upcoming-panel {
+  .calendar-panel {
     box-shadow: 0 6px 0 var(--misprint-pink), 0 12px 0 var(--misprint-cyan);
-  }
-
-  .upcoming-panel {
-    margin-top: 12px;
   }
 }

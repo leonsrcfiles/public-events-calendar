@@ -143,7 +143,6 @@ function App() {
   // Events the bot found: the review panel, and how many are waiting (for the top bar).
   const [reviewing, setReviewing] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Categories picked in the filter column; none picked = all events.
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
@@ -227,9 +226,6 @@ function App() {
       })
       .catch(() => {
         if (!cancelled) setLoadError("Couldn't load events. Please try again later.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -382,10 +378,6 @@ function App() {
   // On the month grid, visitors can look back through the whole of last month; admins can go further back to fix old events.
   const firstOfLastMonth = addDays(today.slice(0, 8) + '01', -1).slice(0, 8) + '01';
   const validRange = admin.isAdmin ? undefined : { start: firstOfLastMonth };
-  const upcomingEvents = expand(filteredEvents, addDays(today, -1), addDays(today, 400))
-    .filter((event) => new Date(event.end ?? event.start) >= new Date())
-    .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
-    .slice(0, 5);
 
   function handleEventClick(info: EventClickInfo) {
     const event = shownEvents.find((item) => item.key === info.event.id);
@@ -522,14 +514,6 @@ function App() {
     });
   }
 
-  function formatStub(date: string) {
-    const d = new Date(date);
-    return {
-      month: d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
-      day: d.getDate(),
-    };
-  }
-
   // One filter button: "All events", or a category filled with its color like the tag in the event popup.
   function categoryButton(category: string) {
     const cat = categoryByName.get(category);
@@ -558,7 +542,7 @@ function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
+      <header className={`topbar ${admin.isAdmin ? 'is-admin' : ''}`}>
         <a href="/" className="brand">
           <span className="brand-mark" aria-hidden="true">✦</span>
           <span>LEONS QUEER CALENDAR</span>
@@ -577,18 +561,21 @@ function App() {
         <div className="topbar-actions">
           {admin.isAdmin && (
             <>
-              <button className="link-button" onClick={() => setManagingCategories(true)}>
-                Categories
-              </button>
-              <button className="link-button" onClick={() => setManagingTaglines(true)}>
-                Taglines
-              </button>
-              <button className="link-button" onClick={() => setManagingLocations(true)}>
-                Locations
-              </button>
-              <button className="link-button" onClick={() => setReviewing(true)}>
-                To review{pendingCount > 0 && <span className="review-count">{pendingCount}</span>}
-              </button>
+              {/* Their own line under the tabs when the bar is too narrow for everything (see .is-admin in App.css). */}
+              <div className="admin-links">
+                <button className="link-button" onClick={() => setManagingCategories(true)}>
+                  Categories
+                </button>
+                <button className="link-button" onClick={() => setManagingTaglines(true)}>
+                  Taglines
+                </button>
+                <button className="link-button" onClick={() => setManagingLocations(true)}>
+                  Locations
+                </button>
+                <button className="link-button" onClick={() => setReviewing(true)}>
+                  To review{pendingCount > 0 && <span className="review-count">{pendingCount}</span>}
+                </button>
+              </div>
               <button className="small-button" onClick={() => setForm({ event: null })}>
                 + Add event
               </button>
@@ -801,41 +788,6 @@ function App() {
                 </div>
               </div>
             </div>
-
-            <aside className="upcoming-panel" id="upcoming">
-              <div className="panel-heading">
-                <div>
-                  <h2>Coming up</h2>
-                </div>
-              </div>
-
-              <div className="upcoming-list">
-                {!loading && upcomingEvents.length === 0 && (
-                  <p className="empty-state">No upcoming events found.</p>
-                )}
-
-                {upcomingEvents.map((event) => (
-                  <button
-                    className="upcoming-event"
-                    key={event.key}
-                    onClick={() => setSelectedEvent(event)}
-                  >
-                    <span className="date-stub">
-                      <span className="date-stub-month">{formatStub(event.start).month}</span>
-                      <span className="date-stub-day">{formatStub(event.start).day}</span>
-                    </span>
-                    <span className="upcoming-event-content">
-                      <strong>{event.title}</strong>
-                      <span>
-                        <span className="event-dot" style={{ background: categoryBackground(eventColors(event)) }} />
-                        {formatEventDate(event.start)}
-                      </span>
-                      {event.location && <span>{event.location}</span>}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </aside>
           </section>
         </main>
       )}

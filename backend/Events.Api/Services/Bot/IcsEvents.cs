@@ -19,7 +19,7 @@ public static partial class IcsEvents
     public static bool LooksLikeIcs(string text) =>
         text.TrimStart('\uFEFF', ' ', '\r', '\n', '\t').StartsWith("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The first calendar feed a page links to or embeds, as an https address, or null.</summary>
+    /// <summary>The calendar feed a page links to or embeds, as an https address, or null (the likeliest, then the first).</summary>
     public static string? FindFeed(string html, Uri baseUri)
     {
         var decoded = WebUtility.HtmlDecode(html);
@@ -32,15 +32,24 @@ public static partial class IcsEvents
             return $"https://calendar.google.com/calendar/ical/{Uri.EscapeDataString(id)}/public/basic.ics";
         }
 
-        // A subscription link: webcal://…, https://….ics
-        foreach (Match m in IcsLink().Matches(decoded))
+        // A subscription link: webcal://…, https://….ics. Subscribe links and addresses that themselves end in .ics come
+        // first: a page can also hold a calendar widget's address with the feed inside it, which answers with a web page
+        // (Slightly Furry's: https://….herokuapp.com/calendar.html?url=https%3A%2F%2F…basic.ics).
+        foreach (var url0 in IcsLink().Matches(decoded).Select(m => m.Value.Trim()).OrderBy(FeedRank))
         {
-            var url = m.Value.Trim();
+            var url = url0;
             if (url.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url[9..];
             if (Uri.TryCreate(baseUri, url, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
                 return uri.AbsoluteUri;
         }
         return null;
+    }
+
+    // 0: made for subscribing (webcal). 1: the address itself is an .ics file. 2: .ics only appears after a "?".
+    private static int FeedRank(string url)
+    {
+        if (url.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase)) return 0;
+        return url.Split('?')[0].EndsWith(".ics", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
     }
 
     /// <summary>What a feed holds, from <paramref name="from"/> on (older one-off events are left out).</summary>
