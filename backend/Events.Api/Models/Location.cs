@@ -22,7 +22,7 @@ public class Location
     // Instagram's Business Discovery API (only business/creator accounts that aren't age-restricted).
     public string Instagram { get; set; } = string.Empty;
 
-    // The neighborhood it's in, by name (one of the Neighborhoods list), or empty. Not shown to visitors yet.
+    // The neighborhood it's in, by name (one of the Neighborhoods list), or empty. Visitors can filter by it.
     public string Neighborhood { get; set; } = string.Empty;
 
     // Categories the event form adds by itself when an event is at this location: names from the category list,

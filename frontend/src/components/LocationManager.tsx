@@ -447,7 +447,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       <div className="neighborhood-section">
         <h3>Neighborhoods</h3>
         <p className="manager-hint">
-          The neighborhoods a location can be in (pick one on its row above). Visitors don’t see these yet. Renaming a
+          The neighborhoods a location can be in (pick one on its row above). Visitors can filter by them. Renaming a
           neighborhood renames it on its locations; deleting one leaves its locations without a neighborhood.
         </p>
         <ul className="neighborhood-list">

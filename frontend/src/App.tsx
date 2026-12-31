@@ -25,6 +25,7 @@ import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { EventForm, type DayEvent } from './components/EventForm';
 import { LocationManager } from './components/LocationManager';
+import { LocationFilter, pickedNames, type PlaceGroup } from './components/LocationFilter';
 import { EventCategoriesEditor } from './components/EventCategoriesEditor';
 import { SourceManager } from './components/SourceManager';
 import { TaglineManager } from './components/TaglineManager';
@@ -38,7 +39,6 @@ import { seasonStarts, signAt, type SeasonStart } from './zodiac';
 import './App.css';
 
 const ALL = 'All events';
-const ALL_LOCATIONS = '';
 
 // One date of an event as shown on the calendar: a one-off event, or one date of a repeating one
 // (start/end moved to that date). `series` is the stored event; `key` is unique per date.
@@ -152,7 +152,8 @@ function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   // Categories picked in the filter column; none picked = all events.
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-  const [selectedLocation, setSelectedLocation] = useState(ALL_LOCATIONS);
+  // Places picked in the location filter (picking a neighborhood picks all of its places); none = all of them.
+  const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
   // Phones and tablets: the filters sit above the calendar, folded away until asked for (wide screens always show them).
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<Shown | null>(null);
@@ -348,10 +349,25 @@ function App() {
     return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   }, [locations, events]);
 
-  // If the selected location was renamed or deleted, fall back to all locations.
-  const activeLocation = locationNames.some((n) => n === selectedLocation) ? selectedLocation : ALL_LOCATIONS;
+  // The same places by neighborhood (by name), the ones without a neighborhood last.
+  const placeGroups = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const name of locationNames) {
+      const hood = locations.find((l) => sameLocation(l.name, name))?.neighborhood?.trim() ?? '';
+      groups.set(hood, [...(groups.get(hood) ?? []), name]);
+    }
+    return [...groups]
+      .map(([name, places]): PlaceGroup => ({ name, places }))
+      .sort((a, b) => Number(!a.name) - Number(!b.name) || a.name.localeCompare(b.name));
+  }, [locationNames, locations]);
 
-  const filterCount = activeCategories.length + (activeLocation === ALL_LOCATIONS ? 0 : 1);
+  // Picked places that still exist (a renamed or deleted one drops out).
+  const activeLocations = useMemo(
+    () => selectedLocations.filter((name) => locationNames.includes(name)),
+    [selectedLocations, locationNames],
+  );
+
+  const filterCount = activeCategories.length + pickedNames(placeGroups, activeLocations).length;
 
   const filteredEvents = useMemo(
     () =>
@@ -359,9 +375,10 @@ function App() {
         (event) =>
           // An event shows when it has any of the picked categories.
           (activeCategories.length === 0 || categoriesOf(event).some((name) => activeCategories.includes(name))) &&
-          (activeLocation === ALL_LOCATIONS || sameLocation(event.location ?? '', activeLocation)),
+          // …and is at any of the picked places.
+          (activeLocations.length === 0 || activeLocations.some((name) => sameLocation(event.location ?? '', name))),
       ),
-    [events, activeCategories, activeLocation],
+    [events, activeCategories, activeLocations],
   );
 
   // After an admin edits categories, events may have been renamed/moved too, so reload both.
@@ -704,21 +721,7 @@ function App() {
                     })}
                   </div>
 
-                  <label className="location-filter">
-                    <span className="location-filter-label">Location</span>
-                    <select
-                      value={activeLocation}
-                      onChange={(e) => setSelectedLocation(e.target.value)}
-                      className={activeLocation ? 'active' : ''}
-                    >
-                      <option value={ALL_LOCATIONS}>All locations</option>
-                      {locationNames.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <LocationFilter groups={placeGroups} picked={activeLocations} onPick={setSelectedLocations} />
                 </nav>
 
                 <div

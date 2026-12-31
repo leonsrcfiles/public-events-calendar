@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Events.Api.Controllers;
 
-// The neighborhoods a location can be in. Managed by admins under Locations; not shown to visitors yet.
+// The neighborhoods a location can be in. Managed by admins under Locations; visitors filter by them.
 [ApiController]
 [Route("api/neighborhoods")]
 public class NeighborhoodsController(EventsDbContext db, ILogger<NeighborhoodsController> logger) : ControllerBase

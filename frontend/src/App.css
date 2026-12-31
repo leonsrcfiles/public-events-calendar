@@ -491,50 +491,99 @@ a.public-label:focus-visible {
   }
 }
 
-/* Location filter: a dropdown under the category buttons */
+/* Location filter: folded under its heading. Neighborhoods, each opening to its places. */
 .location-filter {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-top: 16px;
+  min-width: 0;
 }
 
 .location-filter-label {
-  color: var(--smoke);
+  align-self: flex-start;
+  font-family: var(--font-sans);
   font-size: 11px;
   letter-spacing: 2px;
-  text-transform: uppercase;
-}
-
-.location-filter select {
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 0;
-  background: var(--ink);
-  padding: 8px 12px;
-  color: var(--smoke);
-  font: inherit;
-  font-size: 11px;
-  letter-spacing: 1.5px;
   text-transform: uppercase;
   cursor: pointer;
 }
 
-.location-filter select:hover,
-.location-filter select:focus-visible {
+.location-filter-label:hover,
+.location-filter-label:focus-visible {
+  color: var(--white);
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+}
+
+/* Folded: what's picked */
+.location-filter-picked {
+  color: var(--smoke);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.place-list,
+.place-group,
+.place-group-places {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.place-group-row {
+  display: flex;
+}
+
+.place-button,
+.place-expand {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--smoke);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.place-button {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.place-expand {
+  flex: none;
+  width: 32px;
+  border-left: none;
+}
+
+.place-button:hover,
+.place-expand:hover {
   border-color: var(--white);
   color: var(--white);
 }
 
-.location-filter select.active {
+/* Some of the neighborhood's places are picked */
+.place-button.partly {
   border-color: var(--white);
   color: var(--white);
-  font-weight: 700;
 }
 
-.location-filter option {
-  background: var(--ink);
-  color: var(--white);
+.place-button.active {
+  border-color: var(--white);
+  background: var(--white);
+  color: var(--ink);
+}
+
+.place-group-places {
+  margin: 0 0 6px;
+  padding-left: 10px;
+  border-left: 1px dashed var(--line-strong);
 }
 
 /* Only on phones and tablets (below): folds the filters away */
@@ -590,15 +639,34 @@ a.public-label:focus-visible {
   }
 
   .location-filter {
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    margin-top: 0;
+    flex: 1 1 100%;
+    margin-top: 4px;
   }
 
-  .location-filter select {
-    width: auto;
-    max-width: 100%;
+  /* Neighborhoods side by side; an open one takes the whole row, its places wrapping */
+  .place-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    align-items: start;
+  }
+
+  .place-all,
+  .place-group.is-open {
+    grid-column: 1 / -1;
+  }
+
+  .place-group-places {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .place-group-places .place-button {
+    flex: none;
+  }
+
+  .place-button,
+  .place-expand {
+    min-height: 40px;
   }
 }
 
@@ -2690,12 +2758,6 @@ div.color-field {
 
   .location-filter {
     width: 100%;
-  }
-
-  .location-filter select {
-    flex: 1;
-    width: auto;
-    min-height: 44px;
   }
 
   /* List: time on its own line, then the title, larger, then the place. */
