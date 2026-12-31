@@ -668,7 +668,8 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
 
                 // None of the bot's readers recognised the page. (The bot doesn't use AI to read pages.)
                 throw new BotSourceException(
-                    "The bot can't read this kind of events page yet. Add its events by hand, or ask for a reader for this site.");
+                    "The bot can't read this kind of events page yet. Add its events by hand, or ask for a reader for this site. " +
+                    $"(It opened {baseUri.Host}{baseUri.AbsolutePath}, titled \"{PageTitle(html)}\", {html.Length / 1024} KB.)");
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -690,6 +691,18 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 Plural(run.PostsRead, "page") + " read", Plural(run.EventsFound, "event") + " found",
                 run.Errors > 0 ? $", {Plural(run.Errors, "problem")}" : "", run.Log.TrimEnd());
         }
+    }
+
+    // What the page calls itself, for the check's details: a blocked bot often gets a "Just a moment..." page instead.
+    private static string PageTitle(string html)
+    {
+        var start = html.IndexOf("<title", StringComparison.OrdinalIgnoreCase);
+        var open = start < 0 ? -1 : html.IndexOf('>', start);
+        var close = open < 0 ? -1 : html.IndexOf("</title", open, StringComparison.OrdinalIgnoreCase);
+        if (close < 0) return "no title";
+        var title = string.Join(' ', System.Net.WebUtility.HtmlDecode(html[(open + 1)..close])
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return title.Length <= 80 ? title : title[..80] + "…";
     }
 
     private static bool IsInstagram(string url) =>

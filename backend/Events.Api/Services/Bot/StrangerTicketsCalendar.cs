@@ -36,6 +36,8 @@ public static partial class StrangerTicketsCalendar
         var doc = new HtmlParser().ParseDocument(html);
         var found = new List<FoundEvent>();
         var linksSeen = new HashSet<string>();
+        // "The Egyptian Theater (2027 Calendar)": the venue, for a calendar added under Sources (a location's is known).
+        var venue = CalendarSuffix().Replace(Clean(doc.QuerySelector("h1")?.TextContent), "").Trim();
 
         foreach (var month in doc.QuerySelectorAll(".calendar-cal-month"))
         {
@@ -66,7 +68,7 @@ public static partial class StrangerTicketsCalendar
 
                     found.Add(new FoundEvent(
                         Title: title,
-                        Venue: string.Empty,
+                        Venue: venue,
                         Start: DateTime.SpecifyKind(start, DateTimeKind.Unspecified),
                         End: null,
                         TimeStated: time is not null,
@@ -113,6 +115,9 @@ public static partial class StrangerTicketsCalendar
 
     [GeneratedRegex(@"https?://(?:www\.)?strangertickets\.com/(?<id>\d{1,18})/(?<name>[a-z0-9-]*calendar[a-z0-9-]*)", RegexOptions.IgnoreCase)]
     private static partial Regex CalendarLink();
+
+    [GeneratedRegex(@"\s*(?:\([^()]*calendar[^()]*\)|(?:\d{4}\s+)?calendar)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex CalendarSuffix();
 
     [GeneratedRegex(@"^calendarMonth-(?<y>\d{4})-(?<m>\d{1,2})$")]
     private static partial Regex MonthId();
