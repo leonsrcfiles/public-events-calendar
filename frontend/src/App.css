@@ -1731,7 +1731,7 @@ div.color-field {
 /* List view: time | title | location */
 .list-event {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) minmax(0, 32%);
+  grid-template-columns: 80px minmax(0, 1fr) minmax(0, 22%) minmax(0, 28%);
   align-items: baseline;
   gap: 16px;
   width: 100%;
@@ -1747,6 +1747,23 @@ div.color-field {
   letter-spacing: 1.5px;
   text-transform: uppercase;
   overflow-wrap: anywhere;
+}
+
+/* The event popup's category tags, smaller */
+.list-event-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.list-event-categories:empty {
+  display: none;
+}
+
+.list-event-categories .modal-category {
+  padding: 3px 7px;
+  font-size: 9px;
+  letter-spacing: 1.5px;
 }
 
 @media (max-width: 600px) {
@@ -2583,6 +2600,10 @@ div.color-field {
   .list-event-location {
     grid-column: auto;
     font-size: 11px;
+  }
+
+  .list-event-categories {
+    margin-top: 4px;
   }
 
   .calendar-panel [data-date] {

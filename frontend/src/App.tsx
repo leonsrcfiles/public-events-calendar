@@ -263,6 +263,22 @@ function App() {
   const eventColors = (event: CalendarEvent): CategoryColors =>
     categoryByName.get(normalizeCategory(event.category)) ?? { color: event.color };
 
+  // One tag per category of an event, color category first (event popup and list view).
+  const categoryTags = (event: CalendarEvent) =>
+    categoriesOf(event).map((name, i) => {
+      // The color category may be unlisted (then it uses the event's own color); others need a listed fill.
+      const fill = i === 0 ? eventColors(event) : categoryByName.get(name);
+      return (
+        <span
+          key={name}
+          className="modal-category"
+          style={fill ? { background: categoryBackground(fill), color: readableTextColor(fill) } : undefined}
+        >
+          {name}
+        </span>
+      );
+    });
+
   // The calendar's events on one date (repeating ones included), for the list beside the event form.
   const eventsOn = (date: string): DayEvent[] =>
     expand(events, date, date)
@@ -704,6 +720,7 @@ function App() {
                         contrastColor: readableTextColor(colors),
                         extendedProps: {
                           location: e.location,
+                          source: e,
                           fillClass: category?.gradientColor ? `cat-fill-${category.id}` : '',
                         },
                       };
@@ -712,7 +729,7 @@ function App() {
                     // A night out ending before 6am the next day shows on its first day only;
                     // ending at 6am or later, it spans both days.
                     nextDayThreshold="06:00:00"
-                    // List view: time, title, then the location in its own column.
+                    // List view: time, title, location and category tags, each in its own column (stacked on phones).
                     // Month: time and title, with the location on a line below.
                     eventContent={(arg) =>
                       isListView ? (
@@ -720,6 +737,9 @@ function App() {
                           <span className="list-event-time">{arg.timeText}</span>
                           <span className="list-event-title">{arg.event.title}</span>
                           <span className="list-event-location">{arg.event.extendedProps.location}</span>
+                          <span className="list-event-categories">
+                            {categoryTags(arg.event.extendedProps.source as CalendarEvent)}
+                          </span>
                         </span>
                       ) : isPhone ? (
                         // Phones: just the title, small and wrapping, so it can be read in a narrow day.
@@ -865,19 +885,7 @@ function App() {
             <div className="modal-details">
               {categoriesOf(selectedEvent).length > 0 && (
                 <div className="modal-categories">
-                  {categoriesOf(selectedEvent).map((name, i) => {
-                    // The color category may be unlisted (then it uses the event's own color); others need a listed fill.
-                    const fill = i === 0 ? eventColors(selectedEvent) : categoryByName.get(name);
-                    return (
-                      <span
-                        key={name}
-                        className="modal-category"
-                        style={fill ? { background: categoryBackground(fill), color: readableTextColor(fill) } : undefined}
-                      >
-                        {name}
-                      </span>
-                    );
-                  })}
+                  {categoryTags(selectedEvent)}
                 </div>
               )}
               <h2>{selectedEvent.title}</h2>
