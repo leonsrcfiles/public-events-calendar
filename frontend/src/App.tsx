@@ -537,7 +537,7 @@ function App() {
     return (
       <button
         key={category}
-        className={`category-button ${cat ? 'is-colored' : ''} ${active ? 'active' : ''}`}
+        className={`category-button ${cat ? 'is-colored' : category === ALL ? 'is-rainbow' : ''} ${active ? 'active' : ''}`}
         aria-pressed={active}
         // Longhands, not the `background` shorthand, so the CSS background-origin fix still applies.
         style={
