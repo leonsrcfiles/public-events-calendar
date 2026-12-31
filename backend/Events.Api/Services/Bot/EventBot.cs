@@ -472,6 +472,55 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 return string.Join(", ", parts) + ".";
             }
 
+            // A list whose events each have their own page with event data: opens those pages. Null when they have none.
+            async Task<string?> CheckEventPagesAsync(PageToCheck page, List<string> links)
+            {
+                var read = new List<FoundEvent>();
+                int opened = 0, unreadable = 0, pastInARow = 0;
+                foreach (var link in links.Take(EventPageLinks.MaxPages))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    opened++;
+                    try
+                    {
+                        var (eventHtml, eventUri) = await web.FetchAsync(link, ct);
+                        // The page's own event: the one that names this page, else the first.
+                        var onPage = StructuredEvents.Parse(eventHtml, eventUri);
+                        var own = onPage.FirstOrDefault(e => e.Link.TrimEnd('/').Equals(link, StringComparison.OrdinalIgnoreCase)) ?? onPage.FirstOrDefault();
+                        if (own is null)
+                        {
+                            unreadable++;
+                        }
+                        else
+                        {
+                            read.Add(own.Link.Length > 0 ? own : own with { Link = link });
+                            pastInARow = DateOnly.FromDateTime(own.End ?? own.Start) < builder.Today ? pastInARow + 1 : 0;
+                        }
+                    }
+                    catch (Exception ex) when ((ex is HttpRequestException or BotSourceException or TaskCanceledException)
+                                               && !ct.IsCancellationRequested)
+                    {
+                        unreadable++;
+                    }
+                    if (read.Count == 0 && opened >= EventPageLinks.GiveUpAfter) return null;
+                    if (pastInARow >= EventPageLinks.StopAfterPast && read.Count > pastInARow) break;
+                    await Task.Delay(300, ct); // one page at a time, gently
+                }
+                if (read.Count == 0) return null;
+
+                var result = await builder.AddAsync(read, [], page.Location, page.Url, SuggestionBuilder.StructuredSourceKey, ct,
+                    (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                run.PostsRead++;
+                run.EventsFound += result.Added.Count;
+                var parts = new List<string> { $"{Plural(opened, "event page")} read, {result.Added.Count} new" };
+                if (result.Duplicates > 0) parts.Add($"{result.Duplicates} already known");
+                if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
+                if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
+                if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
+                if (unreadable > 0) parts.Add($"{unreadable} without event data");
+                return string.Join(", ", parts) + ".";
+            }
+
             async Task<string> CheckPageAsync(PageToCheck page)
             {
                 if (IsInstagram(page.Url))
@@ -608,6 +657,13 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                         feedUrl.Contains("calendar.google.com", StringComparison.OrdinalIgnoreCase)
                             ? "the page's Google Calendar"
                             : "the page's calendar feed");
+                }
+
+                // A list linking to its own event pages (like Quality Flea Center's).
+                var eventPages = EventPageLinks.Find(html, baseUri);
+                if (eventPages.Count > 0 && await CheckEventPagesAsync(page, eventPages) is { } fromEventPages)
+                {
+                    return fromEventPages;
                 }
 
                 // None of the bot's readers recognised the page. (The bot doesn't use AI to read pages.)

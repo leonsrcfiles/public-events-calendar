@@ -33,6 +33,9 @@ venue, and visitors never see the source in the location filter. A location's *E
    - **Stranger Tickets calendars** (like The Egyptian's 2027 calendar) are read free: title, date, time, ticket link,
      and the poster and description from each show's page. The venue's own website works as the events page too when
      it links to the calendar (https://www.wflmseattle.com/ does), and then next year's calendar is found by itself.
+   - **Lists that link to a page per event** (like Quality Flea Center's https://qualityfleacenter.com/events) are read
+     by opening those pages, when they have event data for search engines. Use the list of all coming events rather
+     than a month calendar: the bot only sees what the page shows at first.
    - **EventsCalendar.co calendars** embedded in a page are read from their feed.
    - **Calendar feeds** (Dec 18, 2026): a page that links to a calendar subscription (`webcal://…`, a `.ics` link,
      like Slightly Furry's "Subscribe to our events" Google Calendar) or embeds a Google Calendar is read from that
