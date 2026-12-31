@@ -1,6 +1,4 @@
-using System.Threading.RateLimiting;
 using Events.Api.Auth;
-using Events.Api.Controllers;
 using Events.Api.Data;
 using Events.Api.Services;
 using Events.Api.Services.Bot;
@@ -122,30 +120,11 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .WithHeaders("Authorization", "Content-Type")
     .WithMethods("GET", "POST", "PUT", "DELETE")));
 
-// ---------- Rate limiting: per client IP ----------
+// ---------- Rate limiting: per visitor, and a total for the contact form (Services/RequestLimits.cs) ----------
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 120,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-            }));
-
-    // The contact form sends real email, so keep it to a handful of messages per visitor.
-    options.AddPolicy(ContactController.RateLimitPolicy, ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 5,
-                Window = TimeSpan.FromHours(1),
-                QueueLimit = 0,
-            }));
+    options.GlobalLimiter = RequestLimits.Create();
 });
 
 var app = builder.Build();
@@ -199,11 +178,44 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// In Azure, only admins may wake the database: everyone else gets the published snapshot. The free database allowance
+// is about 55 hours awake a month, so anyone calling /api/events every few minutes could otherwise use it up and
+// lock the admins out until the 1st. Must stay before the database step below.
+app.Use(async (context, next) =>
+{
+    if (!snapshot.Enabled
+        || context.User.IsInRole(AuthPolicies.AdminRole)
+        || DatabaseStartup.NeedsNoDatabase(context.Request))
+    {
+        await next();
+        return;
+    }
+
+    if (PublicSnapshot.FileFor(context.Request.Path) is not { } file)
+    {
+        // Public in the controllers, but not something visitors' browsers ask for (one event, the neighborhoods).
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+
+    if (await snapshot.ReadAsync(file, context.RequestAborted) is { } content)
+    {
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers.CacheControl = "no-cache";
+        await context.Response.Body.WriteAsync(content, context.RequestAborted);
+        return;
+    }
+
+    // Not published yet (first start, or a file a new version added): the database answers this once, and the step
+    // below publishes the snapshot.
+    await next();
+});
+
 // Set the database up on the first request that needs it (not the contact form, not the health check), then
 // refresh the public snapshot once, since it may be missing or older than the data (first start, a deploy).
 app.Use(async (context, next) =>
 {
-    if (!database.IsReady && !DatabaseStartup.NeedsNoDatabase(context.Request.Path))
+    if (!database.IsReady && !DatabaseStartup.NeedsNoDatabase(context.Request))
     {
         await database.EnsureReadyAsync(context.RequestAborted);
         _ = Task.Run(() => snapshot.TryPublishAsync());

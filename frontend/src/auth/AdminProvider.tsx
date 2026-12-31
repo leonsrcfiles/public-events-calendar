@@ -23,7 +23,12 @@ function MsalAdminBridge({ children }: { children: ReactNode }) {
   const roles = (account?.idTokenClaims?.roles as string[] | undefined) ?? [];
   const isAdmin = roles.includes(ADMIN_ROLE);
   // Set during render, before the calendar's first load runs: admins read straight from the API.
-  setLiveReads(isAdmin);
+  // Silent only: loading the calendar must never open a sign-in popup.
+  setLiveReads(
+    isAdmin && account
+      ? async () => (await instance.acquireTokenSilent({ scopes: [apiScope], account })).accessToken
+      : null,
+  );
 
   const value = useMemo<AdminState>(() => {
     return {

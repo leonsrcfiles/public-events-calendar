@@ -2,7 +2,6 @@ using Events.Api.Contracts;
 using Events.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace Events.Api.Controllers;
 
@@ -11,11 +10,9 @@ namespace Events.Api.Controllers;
 [AllowAnonymous]
 public class ContactController(IEmailSender email, IWebHostEnvironment env, ILogger<ContactController> logger) : ControllerBase
 {
-    public const string RateLimitPolicy = "contact";
-
-    // Public: anyone can send a message to the calendar's inbox.
+    // Public: anyone can send a message to the calendar's inbox. How often: Services/RequestLimits.cs.
     [HttpPost]
-    [EnableRateLimiting(RateLimitPolicy)]
+    [RequestSizeLimit(64 * 1024)] // far more than the longest message the form allows
     public async Task<IActionResult> Send(ContactRequest request, CancellationToken ct)
     {
         // Bots that fill in the hidden field get a fake success and nothing is sent.

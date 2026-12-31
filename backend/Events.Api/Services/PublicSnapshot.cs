@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
+using Azure;
 using Azure.Storage.Blobs.Models;
 using Events.Api.Contracts;
 using Events.Api.Data;
@@ -22,10 +24,42 @@ public class PublicSnapshot(
 {
     public const string DataFolder = "data/";
 
+    // How long ReadAsync keeps a file in memory. (The bot job writes the files from another process.)
+    private static readonly TimeSpan KeepFor = TimeSpan.FromMinutes(1);
+
+    private readonly ConcurrentDictionary<string, (byte[] Content, DateTime ReadUtc)> copies = new();
     private readonly SemaphoreSlim gate = new(1, 1);
     private int requested;
 
     public bool Enabled => storage.Container is not null;
+
+    /// <summary>The snapshot file with the same JSON as a public list endpoint, or null for any other path.</summary>
+    public static string? FileFor(PathString path) => path.Value?.TrimEnd('/').ToLowerInvariant() switch
+    {
+        "/api/events" => "events.json",
+        "/api/categories" => "categories.json",
+        "/api/locations" => "locations.json",
+        "/api/taglines" => "taglines.json",
+        _ => null,
+    };
+
+    /// <summary>A published file's content, or null when it hasn't been published yet.</summary>
+    public async Task<byte[]?> ReadAsync(string file, CancellationToken ct = default)
+    {
+        if (storage.Container is null) return null;
+        if (copies.TryGetValue(file, out var copy) && DateTime.UtcNow - copy.ReadUtc < KeepFor) return copy.Content;
+        try
+        {
+            var download = await storage.Container.GetBlobClient(DataFolder + file).DownloadContentAsync(ct);
+            var content = download.Value.Content.ToArray();
+            copies[file] = (content, DateTime.UtcNow);
+            return content;
+        }
+        catch (RequestFailedException ex) when (ex.Status == StatusCodes.Status404NotFound)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Writes the snapshot. Requests that arrive while one is being written are folded into one more write.</summary>
     public async Task PublishAsync(CancellationToken ct = default)
@@ -92,5 +126,6 @@ public class PublicSnapshot(
                 CacheControl = "no-cache",
             },
         }, ct);
+        copies[file] = (content, DateTime.UtcNow);
     }
 }

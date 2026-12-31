@@ -11,15 +11,26 @@ const PUBLIC_DATA = ((import.meta.env.VITE_PUBLIC_DATA_URL as string | undefined
 /** Full URL of a published public file (e.g. images/<name>), or null when nothing is published (development). */
 export const publicFileUrl = (path: string) => (PUBLIC_DATA ? `${PUBLIC_DATA}/${path}` : null);
 
-// Signed-in admins read straight from the API, so they see their changes at once.
-let liveReads = false;
-export function setLiveReads(value: boolean) {
-  liveReads = value;
+// Signed-in admins read straight from the API, so they see their changes at once. The API only answers from the
+// database when the request carries the admin's token; without one it sends the published snapshot.
+let liveToken: (() => Promise<string>) | null = null;
+export function setLiveReads(getToken: (() => Promise<string>) | null) {
+  liveToken = getToken;
+}
+
+/** The admin's token, or undefined when nobody is signed in or the session has expired. */
+async function readToken(): Promise<string | undefined> {
+  try {
+    return await liveToken?.();
+  } catch {
+    return undefined;
+  }
 }
 
 /** Reads public data: the published snapshot file for visitors (falling back to the API), the API for admins. */
 export async function publicRead<T>(file: string, apiPath: string): Promise<T> {
-  if (PUBLIC_DATA && !liveReads) {
+  const token = await readToken();
+  if (PUBLIC_DATA && !token) {
     try {
       const response = await fetch(`${PUBLIC_DATA}/data/${file}`, { cache: 'no-cache' });
       if (response.ok) return (await response.json()) as T;
@@ -27,7 +38,12 @@ export async function publicRead<T>(file: string, apiPath: string): Promise<T> {
       // Not published yet or unreachable: ask the API.
     }
   }
-  return request<T>(apiPath);
+  return request<T>(apiPath, {}, token);
+}
+
+/** Reads something only the admin pages use, always from the API. */
+export async function adminRead<T>(apiPath: string): Promise<T> {
+  return request<T>(apiPath, {}, await readToken());
 }
 
 export async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {

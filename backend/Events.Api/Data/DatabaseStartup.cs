@@ -15,9 +15,12 @@ public sealed class DatabaseStartup(IServiceProvider services, IWebHostEnvironme
     public bool IsReady => ready;
 
     /// <summary>Requests that never touch the database, so they don't wake it.</summary>
-    public static bool NeedsNoDatabase(PathString path) =>
-        path.StartsWithSegments("/api/contact", StringComparison.OrdinalIgnoreCase)
-        || path.StartsWithSegments("/api/health", StringComparison.OrdinalIgnoreCase);
+    public static bool NeedsNoDatabase(HttpRequest request) =>
+        request.Path.StartsWithSegments("/api/contact", StringComparison.OrdinalIgnoreCase)
+        || request.Path.StartsWithSegments("/api/health", StringComparison.OrdinalIgnoreCase)
+        // Showing an image only reads the file (or redirects to it).
+        || (HttpMethods.IsGet(request.Method)
+            && request.Path.StartsWithSegments("/api/images", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Sets the database up once. If it fails (e.g. the database can't be reached), the next call tries again.</summary>
     public async Task EnsureReadyAsync(CancellationToken ct = default)

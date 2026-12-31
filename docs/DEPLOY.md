@@ -110,6 +110,30 @@ optionally the [GitHub CLI](https://cli.github.com/). Run everything from the re
 - **Schema changes:** the app creates its tables when the database is empty (`EnsureCreated`), but it won't add
   new columns to an existing Azure SQL database. Before changing a model, switch to EF Core migrations.
 
+## Floods and attacks (DDoS)
+
+What protects the site already:
+- Azure filters network-level floods in front of all its services, at no cost.
+- The API never runs more than one small copy, so a flood can slow the admin pages but not scale up the bill.
+- Only signed-in admins can wake the database. Everyone else calling the API gets the published snapshot.
+- Limits (`Services/RequestLimits.cs`): 120 requests a minute per visitor; contact form 5 messages an hour per
+  visitor and 20 an hour in total.
+
+**If the site is being flooded:** Cloudflare dashboard > leonsqueercalendar.com
+1. SSL/TLS > Overview: set the mode to **Full (strict)**.
+2. DNS > Records: switch the `@` CNAME from *DNS only* to **Proxied**. Traffic then goes through Cloudflare's free
+   DDoS protection.
+3. If it goes on: Security > Settings > **Under Attack Mode**.
+
+Switch `@` back to *DNS only* afterwards: Azure can only renew the site's certificate while the name points
+straight at it.
+
+**Not covered:** the storage account (`data/*.json` and `images/*`) is reached at its own Azure address, which
+Cloudflare can't sit in front of. Downloads past 100 GB a month are billed (about $0.09 per GB), there is no
+automatic stop, and the budget email can arrive hours late. Emergency stop, which also blanks the calendar:
+`az storage account update -n <stlqcprod...> -g rg-lqc-prod --allow-blob-public-access false`
+(the next deploy, or the same command with `true`, turns it back on).
+
 ## Adding a staging environment later
 
 1. Copy `infrastructure/environments/prod.bicepparam` and `prod.bootstrap.bicepparam` to `staging.*` and set
