@@ -82,7 +82,8 @@ Restart `npm run dev` after changing `.env.local`.
 
 ## 8. Try it
 
-Run the backend and frontend as usual, open http://localhost:5173, click **Admin sign in**.
+Run the backend and frontend as usual, open http://localhost:5173/#/admin, click **Admin sign in**.
+(On the live site: https://leonsqueercalendar.com/#/admin. The button shows only at that address.)
 After signing in you'll see **+ Add event**; click a date to add an event there, or click an
 event to edit or delete it. Signed-out visitors only see the calendar.
 

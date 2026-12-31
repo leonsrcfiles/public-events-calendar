@@ -88,7 +88,7 @@ optionally the [GitHub CLI](https://cli.github.com/). Run everything from the re
    and a proxied `www` record that a Cloudflare redirect rule sends to the bare domain). Then it waits for Azure's
    free certificate.
 
-8. **Check:** open https://leonsqueercalendar.com, sign in, add a test event, then open the site in a private
+8. **Check:** open https://leonsqueercalendar.com/#/admin, sign in, add a test event, then open the site in a private
    window. The event should appear there within a few seconds, read from the snapshot.
 
 9. **Google:** in [Search Console](https://search.google.com/search-console), add a *Domain* property for

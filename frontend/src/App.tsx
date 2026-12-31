@@ -10,6 +10,7 @@ import '@fullcalendar/react/themes/classic/palette.css';
 import { eventsApi, imageSrc, type CalendarEvent, type EventInputData } from './api/events';
 import { shapeOf, type ImageShape } from './imageShape';
 import { useAdmin } from './auth/adminContext';
+import { isAdminAddress } from './launch';
 import { botApi, suggestionsApi, type Suggestion } from './api/bot';
 import { categoriesApi, type Category } from './api/categories';
 import { isWebUrl, locationsApi, sameLocation, type Location } from './api/locations';
@@ -200,10 +201,15 @@ function App() {
   const [form, setForm] = useState<FormState>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [page, setPage] = useState<Page>(pageFromHash);
+  // The sign-in button shows only at the admin address (see launch.ts).
+  const [atAdminAddress, setAtAdminAddress] = useState(isAdminAddress);
 
   // Simple hash routing: #/contact shows the contact page, anything else the calendar.
   useEffect(() => {
-    const onHashChange = () => setPage(pageFromHash());
+    const onHashChange = () => {
+      setPage(pageFromHash());
+      setAtAdminAddress(isAdminAddress());
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -661,7 +667,7 @@ function App() {
               </button>
             </>
           )}
-          {admin.enabled && !admin.account && (
+          {atAdminAddress && admin.enabled && !admin.account && (
             <button className="link-button" onClick={handleSignIn}>
               Admin<span className="hide-on-phone"> sign in</span>
             </button>
