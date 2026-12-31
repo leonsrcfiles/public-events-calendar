@@ -7,7 +7,7 @@ import interactionPlugin from '@fullcalendar/react/interaction';
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import '@fullcalendar/react/themes/classic/palette.css';
-import { eventsApi, imageSrc, type CalendarEvent, type EventInputData } from './api/events';
+import { eventsApi, imageSrc, preloadImage, type CalendarEvent, type EventInputData } from './api/events';
 import { shapeOf, type ImageShape } from './imageShape';
 import { useAdmin } from './auth/adminContext';
 import { isAdminAddress } from './launch';
@@ -80,6 +80,11 @@ const pageFromHash = (): Page => (window.location.hash === CONTACT_HASH ? 'conta
 // (see `views` on the calendar).
 const LIST_VIEW = 'listNext7';
 const LIST_DAYS = 7;
+
+// Flyers are fetched a little early: when the mouse rests on an event (this many ms), and for the first few events of a
+// day opened in the list.
+const HOVER_MS = 60;
+const DAY_FLYERS = 6;
 
 // The days an event is listed under: its own, and later ones it runs into past 6am (like nextDayThreshold on the calendar).
 function listedDays(e: Shown): string[] {
@@ -439,6 +444,20 @@ function App() {
   const firstOfLastMonth = addDays(today.slice(0, 8) + '01', -1).slice(0, 8) + '01';
   const validRange = admin.isAdmin ? undefined : { start: firstOfLastMonth };
 
+  const hoverTimer = useRef<number | undefined>(undefined);
+  function preloadOnHover(image: string) {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => preloadImage(image), HOVER_MS);
+  }
+
+  function preloadDay(day: string) {
+    shownEvents
+      .filter((e) => listedDays(e).includes(day))
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .slice(0, DAY_FLYERS)
+      .forEach((e) => preloadImage(e.image));
+  }
+
   function handleEventClick(info: EventClickInfo) {
     const event = shownEvents.find((item) => item.key === info.event.id);
     if (!event) return;
@@ -455,7 +474,9 @@ function App() {
   // Pressing anywhere on a day's heading in the list opens or folds that day.
   function handleListClick(e: MouseEvent<HTMLDivElement>) {
     const day = (e.target as HTMLElement).closest<HTMLElement>('.cal-list-head')?.dataset.date;
-    if (day) setOpenDays((current) => (current.includes(day) ? current.filter((d) => d !== day) : [...current, day]));
+    if (!day) return;
+    if (!openDays.includes(day)) preloadDay(day);
+    setOpenDays((current) => (current.includes(day) ? current.filter((d) => d !== day) : [...current, day]));
   }
 
   // Phones: a tapped day of the month grid (not an event) opens the list at that day (or the next day with events).
@@ -468,7 +489,10 @@ function App() {
       const days = [...document.querySelectorAll<HTMLElement>('.calendar-panel .is-list [data-date]')];
       const day = days.find((d) => (d.dataset.date ?? '') >= date) ?? days[days.length - 1];
       const shown = day?.dataset.date;
-      if (shown) setOpenDays((current) => (current.includes(shown) ? current : [...current, shown]));
+      if (shown) {
+        preloadDay(shown);
+        setOpenDays((current) => (current.includes(shown) ? current : [...current, shown]));
+      }
       day?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
   }
@@ -883,6 +907,8 @@ function App() {
                     )}
                     blockEventClass={(info) => `cal-event ${info.event.extendedProps.fillClass ?? ''}`}
                     eventClick={handleEventClick}
+                    eventMouseEnter={(info) => preloadOnHover((info.event.extendedProps.source as Shown).image)}
+                    eventMouseLeave={() => window.clearTimeout(hoverTimer.current)}
                     dateClick={handleDateClick}
                     toolbarTitleClass="cal-title"
                     headerToolbarClass="cal-toolbar"

@@ -64,6 +64,18 @@ export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const imageSrc = (image: string) =>
   publicFileUrl(`images/${encodeURIComponent(image)}`) ?? apiUrl(`/api/images/${encodeURIComponent(image)}`);
 
+// Flyers asked for already (kept, so the browser doesn't drop a download that's still going).
+const preloaded = new Map<string, HTMLImageElement>();
+
+/** Downloads a flyer before it's shown, so its event opens with the picture ready. Not when the visitor saves data. */
+export function preloadImage(image: string) {
+  const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+  if (!image || saveData || preloaded.has(image)) return;
+  const img = new Image();
+  img.src = imageSrc(image);
+  preloaded.set(image, img);
+}
+
 export const imagesApi = {
   /** Uploads an image or GIF and returns the name to store on the event. */
   upload: async (file: File, token: string) => {

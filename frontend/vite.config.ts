@@ -29,9 +29,28 @@ const webAnalytics: Plugin = {
       : [],
 }
 
+// Connects to the public files' address (images, calendar data) while the page is still loading. Twice: browsers keep
+// separate connections for pictures and for data read by the site's code.
+let filesOrigin = ''
+const connectEarly: Plugin = {
+  name: 'connect-early',
+  apply: 'build',
+  configResolved(config) {
+    const url = config.env.VITE_PUBLIC_DATA_URL as string | undefined
+    filesOrigin = url ? new URL(url).origin : ''
+  },
+  transformIndexHtml: (_html, ctx) =>
+    filesOrigin && ctx.path === '/index.html'
+      ? [
+          { tag: 'link', attrs: { rel: 'preconnect', href: filesOrigin }, injectTo: 'head' },
+          { tag: 'link', attrs: { rel: 'preconnect', href: filesOrigin, crossorigin: true }, injectTo: 'head' },
+        ]
+      : [],
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), webAnalytics, seoPages(analyticsHtml)],
+  plugins: [react(), connectEarly, webAnalytics, seoPages(analyticsHtml)],
   resolve: {
     // Use a single copy of React for the app and its libraries
     dedupe: ['react', 'react-dom'],
