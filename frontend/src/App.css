@@ -62,7 +62,7 @@
 .top-nav a:hover,
 .link-button:hover {
   color: var(--white);
-  text-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+  text-shadow: 0 0 8px rgba(210, 210, 210, 0.8);
 }
 
 .topbar-actions {
@@ -87,7 +87,7 @@ a.public-label:hover,
 a.public-label:focus-visible {
   border-color: var(--white);
   color: var(--white);
-  text-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+  text-shadow: 0 0 8px rgba(210, 210, 210, 0.8);
 }
 
 /* The astrological season: one line right above the calendar, on the right */
@@ -120,7 +120,7 @@ a.public-label:focus-visible {
 .small-button:hover {
   background: var(--ink);
   color: var(--white);
-  box-shadow: 0 0 14px rgba(255, 255, 255, 0.5);
+  box-shadow: 0 0 14px rgba(210, 210, 210, 0.5);
 }
 
 .admin-banner {
@@ -166,7 +166,7 @@ a.public-label:focus-visible {
   position: absolute;
   inset: 0;
   z-index: -2;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1.6px);
+  background-image: radial-gradient(rgba(210, 210, 210, 0.16) 1px, transparent 1.6px);
   background-size: 5px 5px;
   mask-image: radial-gradient(ellipse at 50% 45%, transparent 25%, #000 85%);
   opacity: 0.6;
@@ -177,7 +177,7 @@ a.public-label:focus-visible {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(ellipse at 50% 42%, rgba(255, 255, 255, 0.10), transparent 55%),
+    radial-gradient(ellipse at 50% 42%, rgba(210, 210, 210, 0.10), transparent 55%),
     radial-gradient(ellipse at center, transparent 40%, rgba(0, 0, 0, 0.85) 100%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 30%, transparent 70%, rgba(0, 0, 0, 0.6));
 }
@@ -225,8 +225,8 @@ a.public-label:focus-visible {
   white-space: nowrap;
   text-align: left;
   text-indent: -0.05em;
-  color: #fff;
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.75), 0 0 18px rgba(255, 255, 255, 0.35);
+  color: var(--white);
+  text-shadow: 0 0 6px rgba(210, 210, 210, 0.75), 0 0 18px rgba(210, 210, 210, 0.35);
 }
 
 /* Tagline — sits below the hero box, on the page background */
@@ -406,7 +406,7 @@ a.public-label:focus-visible {
   border-color: var(--white);
   color: var(--ink);
   font-weight: 700;
-  box-shadow: 0 0 16px rgba(255, 255, 255, 0.25);
+  box-shadow: 0 0 16px rgba(210, 210, 210, 0.25);
 }
 
 /* Picked: a plain white outline right against the button */
@@ -517,7 +517,7 @@ button.location-filter-label {
 button.location-filter-label:hover,
 button.location-filter-label:focus-visible {
   color: var(--white);
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+  text-shadow: 0 0 6px rgba(210, 210, 210, 0.7);
 }
 
 /* Folded: what's picked */
@@ -688,21 +688,21 @@ button.location-filter-label:focus-visible {
   --fc-classic-button-border: var(--line-strong);
   --fc-classic-button-strong: #3a3a3a;
   --fc-classic-button-strong-border: var(--white);
-  --fc-classic-button-outline: rgba(255, 255, 255, 0.4);
+  --fc-classic-button-outline: rgba(210, 210, 210, 0.4);
   --fc-classic-button-foreground: var(--white);
 
   --fc-classic-primary: var(--white);
   --fc-classic-primary-foreground: var(--ink);
   --fc-classic-event: var(--white);
   --fc-classic-event-contrast: var(--ink);
-  --fc-classic-highlight: rgba(255, 255, 255, 0.10);
-  --fc-classic-today: rgba(255, 255, 255, 0.07);
+  --fc-classic-highlight: rgba(210, 210, 210, 0.10);
+  --fc-classic-today: rgba(210, 210, 210, 0.07);
   --fc-classic-now: var(--white);
 
   --fc-classic-background: var(--ink-2);
-  --fc-classic-faint: rgba(255, 255, 255, 0.03);
-  --fc-classic-muted: rgba(255, 255, 255, 0.06);
-  --fc-classic-strong: rgba(255, 255, 255, 0.12);
+  --fc-classic-faint: rgba(210, 210, 210, 0.03);
+  --fc-classic-muted: rgba(210, 210, 210, 0.06);
+  --fc-classic-strong: rgba(210, 210, 210, 0.12);
   --fc-classic-foreground: var(--paper);
   --fc-classic-faint-foreground: #7a7a7a;
   --fc-classic-muted-foreground: var(--smoke);
@@ -782,7 +782,7 @@ button.location-filter-label:focus-visible {
   height: 7px;
   border-radius: 50%;
   flex: 0 0 7px;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+  box-shadow: 0 0 0 1px rgba(210, 210, 210, 0.5);
 }
 
 /* ───────────── Footer ───────────── */
@@ -843,7 +843,7 @@ button.location-filter-label:focus-visible {
   border: 1px solid var(--line-strong);
   outline: 1px solid var(--line);
   outline-offset: 6px;
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.8), 0 0 40px rgba(255, 255, 255, 0.06);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.8), 0 0 40px rgba(210, 210, 210, 0.06);
   max-height: calc(100vh - 40px);
   overflow-y: auto;
 }
@@ -877,7 +877,7 @@ button.location-filter-label:focus-visible {
   padding: 5px 10px;
   background: var(--paper);
   color: var(--ink);
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(210, 210, 210, 0.85);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 3px;
@@ -1064,8 +1064,8 @@ button.location-filter-label:focus-visible {
 .primary-button:hover:not(:disabled) {
   background: var(--ink);
   color: var(--white);
-  box-shadow: 0 0 18px rgba(255, 255, 255, 0.45);
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 18px rgba(210, 210, 210, 0.45);
+  text-shadow: 0 0 6px rgba(210, 210, 210, 0.8);
 }
 
 .secondary-button {
@@ -1171,7 +1171,7 @@ button:disabled {
 .event-form textarea:focus {
   outline: none;
   border-color: var(--white);
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
+  box-shadow: 0 0 12px rgba(210, 210, 210, 0.25);
 }
 
 .event-form .color-field {
@@ -1387,7 +1387,7 @@ div.color-field {
 
 .footer-link:hover {
   color: var(--white);
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+  text-shadow: 0 0 6px rgba(210, 210, 210, 0.7);
 }
 
 /* Admins only: on a phone or tablet the top bar is two lines, tabs + Add event + Sign out over the admin links.
@@ -1772,7 +1772,7 @@ div.color-field {
 
 .location-category {
   padding: 4px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(210, 210, 210, 0.6);
   background: transparent;
   color: var(--paper);
   font-family: var(--font-sans);
@@ -2747,7 +2747,7 @@ div.color-field {
 
 .moon-full circle {
   fill: var(--white);
-  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.85));
+  filter: drop-shadow(0 0 3px rgba(210, 210, 210, 0.85));
 }
 
 .moon-new circle {
@@ -2777,7 +2777,7 @@ div.color-field {
   line-height: 1;
   letter-spacing: 0;
   color: var(--white);
-  text-shadow: 0 0 4px rgba(255, 255, 255, 0.8);
+  text-shadow: 0 0 4px rgba(210, 210, 210, 0.8);
   cursor: default;
 }
 
@@ -3148,7 +3148,7 @@ a.public-label:focus-visible {
   .place-button,
   .place-expand {
     min-height: 46px;
-    border-color: rgba(255, 255, 255, 0.55);
+    border-color: rgba(210, 210, 210, 0.55);
     font-size: 14px;
   }
 
@@ -3238,7 +3238,7 @@ a.public-label:focus-visible {
 
   .place-button:not(.active),
   .place-expand {
-    border-color: rgba(255, 255, 255, 0.35);
+    border-color: rgba(210, 210, 210, 0.35);
     color: var(--paper);
   }
 
@@ -3291,7 +3291,7 @@ a.public-label:focus-visible {
 
 .cal-list-head:hover .cal-list-toggle {
   color: var(--white);
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+  text-shadow: 0 0 6px rgba(210, 210, 210, 0.7);
 }
 
 /* ───────────── Phones: a day opened from its "+3" shows buttons big enough to tap ───────────── */

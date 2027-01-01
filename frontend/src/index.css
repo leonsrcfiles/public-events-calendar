@@ -11,9 +11,9 @@
   --ink-2: #000000;
   --ink-3: #1d1d1d;
   --line: #2c2c2c;
-  --line-strong: #f2f2f2;
-  --paper: #f4f1ea;
-  --white: #ffffff;
+  --line-strong: #c4c4c4;
+  --paper: #c9c7c2;
+  --white: #d2d2d2; /* the site's "white": a light gray, easier on the eyes on black (Leon, Jan 1, 2027) */
   --smoke: #a3a3a3;
   --ash: #858585; /* the faintest gray that's still readable (4.5:1) on every black we use */
   --danger: #ff5c5c;
@@ -22,8 +22,8 @@
   --font-lights: 'Neuromax', 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
   --font-sans: 'Neuromax', 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif;
 
-  --glow: 0 0 4px #fff, 0 0 10px #fff, 0 0 22px rgba(255, 255, 255, 0.75),
-    0 0 44px rgba(255, 255, 255, 0.45);
+  --glow: 0 0 4px var(--white), 0 0 10px var(--white), 0 0 22px rgba(210, 210, 210, 0.75),
+    0 0 44px rgba(210, 210, 210, 0.45);
 
   color-scheme: dark;
 }

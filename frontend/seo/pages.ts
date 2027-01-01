@@ -123,27 +123,27 @@ const CSS = (fontUrl?: string) => `
 ${fontUrl ? `@font-face{font-family:Neuromax;src:url('${fontUrl}') format('woff2');font-display:swap}` : ''}
 *{box-sizing:border-box}
 html{background:#000;color-scheme:dark}
-body{margin:0;background:#000;color:#f4f1ea;font:16px/1.55 Neuromax,'Helvetica Neue',Arial,sans-serif}
+body{margin:0;background:#000;color:#c9c7c2;font:16px/1.55 Neuromax,'Helvetica Neue',Arial,sans-serif}
 a{color:inherit;text-underline-offset:3px}
-a:focus-visible{outline:2px dashed #fff;outline-offset:3px}
+a:focus-visible{outline:2px dashed #d2d2d2;outline-offset:3px}
 header,main,footer{max-width:860px;margin:0 auto;padding:20px}
 header{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
 header a{text-decoration:none;text-transform:uppercase;letter-spacing:1.5px;font-size:13px}
 header a:hover{text-decoration:underline}
-header .brand{font-size:18px;color:#fff;margin-right:auto}
-.bar{border-bottom:2px solid #fff}
-h1{font-size:clamp(28px,6vw,44px);line-height:1.1;margin:24px 0 16px;color:#fff;font-weight:400;overflow-wrap:anywhere}
-h2{font-size:20px;margin:36px 0 10px;color:#fff;font-weight:400}
-.event{border:2px solid #fff;box-shadow:6px 6px 0 #ff2fa0,12px 12px 0 #00e5ff;padding:20px;margin:20px 12px 40px 0}
+header .brand{font-size:18px;color:#d2d2d2;margin-right:auto}
+.bar{border-bottom:2px solid #d2d2d2}
+h1{font-size:clamp(28px,6vw,44px);line-height:1.1;margin:24px 0 16px;color:#d2d2d2;font-weight:400;overflow-wrap:anywhere}
+h2{font-size:20px;margin:36px 0 10px;color:#d2d2d2;font-weight:400}
+.event{border:2px solid #d2d2d2;box-shadow:6px 6px 0 #ff2fa0,12px 12px 0 #00e5ff;padding:20px;margin:20px 12px 40px 0}
 .event h1{margin-top:0}
 .event img{display:block;max-width:100%;max-height:640px;margin:20px 0}
 .muted{color:#a3a3a3}
 dl{margin:0}dt{color:#a3a3a3;font-size:13px;text-transform:uppercase;letter-spacing:1px}dd{margin:0 0 14px}
 ul{list-style:none;padding:0;margin:0}
 .list li{border-top:1px solid #2c2c2c;padding:12px 0}
-.list a{color:#fff;font-size:18px;overflow-wrap:anywhere}
+.list a{color:#d2d2d2;font-size:18px;overflow-wrap:anywhere}
 .tags li{display:inline-block;margin:0 14px 8px 0}
-.button{display:inline-block;background:#fff;color:#000;padding:10px 18px;text-decoration:none;margin:4px 10px 4px 0}
+.button{display:inline-block;background:#d2d2d2;color:#000;padding:10px 18px;text-decoration:none;margin:4px 10px 4px 0}
 footer{border-top:1px solid #2c2c2c;color:#a3a3a3;font-size:14px;margin-top:40px}
 `.trim()
 
