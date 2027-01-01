@@ -28,7 +28,7 @@ public sealed record RecurrenceRule
     /// <summary>Monthly by date: the day of the month (1–31; months without it are skipped).</summary>
     public int? MonthDay { get; init; }
 
-    /// <summary>Monthly by weekday: e.g. the 1st and 3rd Monday. Week is 1–4, or -1 for the last.</summary>
+    /// <summary>Monthly by weekday: e.g. the 1st and 3rd Monday. Week is 1–5 (months without a 5th are skipped), or -1 for the last.</summary>
     public IReadOnlyList<MonthlyDay> MonthlyDays { get; init; } = [];
 
     /// <summary>Last possible date (inclusive), or null.</summary>
@@ -140,8 +140,8 @@ public sealed record RecurrenceRule
                     foreach (var code in byDay.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
                         var index = code.Length >= 3 ? Array.IndexOf(DayCodes, code[^2..]) : -1;
-                        if (index < 0 || !int.TryParse(code[..^2], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) || n is not (1 or 2 or 3 or 4 or -1))
-                            return Fail("A monthly repeat can be on the 1st, 2nd, 3rd, 4th or last weekday of the month, like 1MO,3MO.", out error);
+                        if (index < 0 || !int.TryParse(code[..^2], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) || n is not (1 or 2 or 3 or 4 or 5 or -1))
+                            return Fail("A monthly repeat can be on the 1st, 2nd, 3rd, 4th, 5th or last weekday of the month, like 1MO,3MO.", out error);
                         var day = new MonthlyDay(n, (DayOfWeek)index);
                         if (!monthlyDays.Contains(day)) monthlyDays.Add(day);
                     }
@@ -263,11 +263,11 @@ public sealed record RecurrenceRule
     }
 }
 
-/// <summary>A weekday of the month: Week 1–4 (1st–4th) or -1 (the last).</summary>
+/// <summary>A weekday of the month: Week 1–5 (1st–5th) or -1 (the last).</summary>
 public readonly record struct MonthlyDay(int Week, DayOfWeek Day)
 {
-    /// <summary>Sort order: by week (last after the 4th), then Monday first.</summary>
-    public int Order => (Week == -1 ? 5 : Week) * 7 + ((int)Day + 6) % 7;
+    /// <summary>Sort order: by week (last after the 5th), then Monday first.</summary>
+    public int Order => (Week == -1 ? 6 : Week) * 7 + ((int)Day + 6) % 7;
 }
 
 /// <summary>A repeating event's dates and how to move it along. Times are Seattle wall-clock, like events.</summary>

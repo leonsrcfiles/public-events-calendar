@@ -2035,13 +2035,25 @@ div.color-field {
   max-width: 200px;
 }
 
-.bot-include-dismissed {
+/* (.event-form: over the form's own labels, which sit above their box) */
+.event-form label.bot-include-dismissed {
   display: inline-flex;
+  flex: none;
+  flex-direction: row;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+  margin: 0;
   font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.event-form .bot-include-dismissed input {
+  flex: none;
+  width: auto;
+  margin: 0;
 }
 
 .bot-log {

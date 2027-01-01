@@ -7,7 +7,7 @@
 
 export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY';
 
-/** A weekday of the month: week 1–4 (1st–4th) or -1 (the last); day 0 = Sunday … 6 = Saturday. */
+/** A weekday of the month: week 1–5 (1st–5th; months without a 5th are skipped) or -1 (the last); day 0 = Sunday … 6 = Saturday. */
 export type MonthlyDay = { week: number; day: number };
 
 export type RepeatRule = {
@@ -58,8 +58,8 @@ export const weekdayOf = (date: string) => (((dayNumber(date) + 4) % 7) + 7) % 7
 
 const mondayFirst = (weekday: number) => (weekday + 6) % 7;
 
-/** Sort order of a weekday of the month: by week (last after the 4th), then Monday first. */
-const monthlyOrder = (m: MonthlyDay) => (m.week === -1 ? 5 : m.week) * 7 + mondayFirst(m.day);
+/** Sort order of a weekday of the month: by week (last after the 5th), then Monday first. */
+const monthlyOrder = (m: MonthlyDay) => (m.week === -1 ? 6 : m.week) * 7 + mondayFirst(m.day);
 
 const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
@@ -159,7 +159,7 @@ export function parseRule(text: string | null | undefined): RepeatRule | null {
         const match = /^([+-]?\d)(SU|MO|TU|WE|TH|FR|SA)$/.exec(code);
         if (!match) return null;
         const week = Number(match[1]);
-        if (![1, 2, 3, 4, -1].includes(week)) return null;
+        if (![1, 2, 3, 4, 5, -1].includes(week)) return null;
         const day = DAY_CODES.indexOf(match[2]);
         if (!rule.monthlyDays.some((m) => m.week === week && m.day === day)) rule.monthlyDays.push({ week, day });
       }

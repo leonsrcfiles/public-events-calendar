@@ -93,10 +93,11 @@ const toApiValue = (value: string) => (value ? `${value}:00` : null);
 type MonthlyMode = 'day' | 'weeks';
 type EndMode = 'never' | 'until' | 'count';
 
-/** Weeks of the month to pick from: 1st–4th and the last. */
-const MONTH_WEEKS = [1, 2, 3, 4, -1];
+/** Weeks of the month to pick from: 1st–5th and the last. */
+const MONTH_WEEKS = [1, 2, 3, 4, 5, -1];
 
-// Which week of its month a date is in: 1–4, or -1 (the last) for a 5th.
+// The week to start a monthly repeat with: 1–4, or -1 (the last) for a date in a 5th week, since not every month has
+// one. ("5th" can be picked instead.)
 function weekOf(date: string) {
   const week = Math.floor((Number(date.slice(8, 10)) - 1) / 7) + 1;
   return week <= 4 ? week : -1;

@@ -103,7 +103,7 @@ public static partial class RegularNights
                 .Select(m => WeekNumber(m.Value))
                 .Where(n => n != 0)
                 .Distinct()
-                .OrderBy(n => n == -1 ? 5 : n)
+                .OrderBy(n => n == -1 ? 6 : n)
                 .ToList();
             if (day >= 0 && weeks.Count > 0)
             {
@@ -198,6 +198,7 @@ public static partial class RegularNights
         "2nd" or "second" => 2,
         "3rd" or "third" => 3,
         "4th" or "fourth" => 4,
+        "5th" or "fifth" => 5,
         "last" => -1,
         _ => 0,
     };
@@ -217,7 +218,7 @@ public static partial class RegularNights
     }
 
     private const string Day = @"(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day)?s?|(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?";
-    private const string Week = @"1st|2nd|3rd|4th|first|second|third|fourth|last";
+    private const string Week = @"1st|2nd|3rd|4th|5th|first|second|third|fourth|fifth|last";
 
     [GeneratedRegex(@"\bevery\s+other\b|\bbi-?weekly\b|\balternate\b")]
     private static partial Regex EveryOther();
