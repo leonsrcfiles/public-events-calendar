@@ -18,7 +18,7 @@ public class LocationsController(EventsDbContext db, ILogger<LocationsController
     public async Task<ActionResult<IEnumerable<LocationResponse>>> List(CancellationToken ct)
     {
         var locations = await db.Locations.AsNoTracking().ToListAsync(ct);
-        return Ok(locations.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).Select(LocationResponse.From));
+        return Ok(locations.OrderBy(l => EventLimits.LocationSortKey(l.Name), StringComparer.OrdinalIgnoreCase).Select(LocationResponse.From));
     }
 
     [HttpPost]

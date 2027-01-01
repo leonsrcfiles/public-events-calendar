@@ -141,6 +141,13 @@ public static class EventLimits
     public static bool SameLocation(string? a, string? b) =>
         string.Equals(NormalizeLocation(a), NormalizeLocation(b), StringComparison.OrdinalIgnoreCase);
 
+    // What locations are alphabetized by: the name without a leading "The" ("The Cuff" sorts under C).
+    public static string LocationSortKey(string? name)
+    {
+        var key = NormalizeLocation(name);
+        return key.StartsWith("the ", StringComparison.OrdinalIgnoreCase) ? key[4..] : key;
+    }
+
     public static bool IsWebUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
-import { isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
+import { compareLocations, isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
 import { neighborhoodsApi, type Neighborhood } from '../api/neighborhoods';
 import { AutoCategories } from './AutoCategories';
 
@@ -69,7 +69,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       const key = [...map.keys()].find((k) => sameLocation(k, name)) ?? name;
       map.set(key, (map.get(key) ?? 0) + 1);
     }
-    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+    return [...map.entries()].sort(([a], [b]) => compareLocations(a, b));
   }, [events, locations]);
 
   async function run(action: (token: string) => Promise<unknown>) {

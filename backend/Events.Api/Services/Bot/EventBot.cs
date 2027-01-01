@@ -174,6 +174,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
             }
             var locations = builder.Locations
                 .Where(l => sourceId == null && (l.EventsUrl != "" || l.Instagram != "") && (locationId == null || l.Id == locationId))
+                .OrderBy(l => EventLimits.LocationSortKey(l.Name), StringComparer.OrdinalIgnoreCase)
                 .ToList();
             var sources = locationId is not null
                 ? []
@@ -251,7 +252,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 var seen = (await db.ProcessedPosts.Where(p => keys.Contains(p.Key)).ToListAsync(ct))
                     .ToDictionary(p => p.Key);
                 var undatedSince = Seattle.Now.AddDays(-MaxUndatedPostAgeDays);
-                int fresh = 0, withDates = 0, undated = 0, added = 0, duplicates = 0, outOfRange = 0, merged = 0;
+                int fresh = 0, withDates = 0, undated = 0, added = 0, duplicates = 0, past = 0, tooFar = 0, merged = 0;
 
                 foreach (var post in posts)
                 {
@@ -273,12 +274,13 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     }
 
                     var result = found.Count == 0
-                        ? new AddResult([], 0, 0)
+                        ? new AddResult([], 0, 0, 0)
                         : await builder.AddAsync(found, [], location, post.Permalink, sourceKey, ct,
                             (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
                     added += result.Added.Count;
                     duplicates += result.Duplicates;
-                    outOfRange += result.OutOfRange;
+                    past += result.Past;
+                    tooFar += result.TooFar;
                     merged += result.Merged;
 
                     if (seen.TryGetValue(key, out var before))
@@ -312,7 +314,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     parts.Add($"{Plural(added, "event")} added");
                 }
                 if (duplicates > 0) parts.Add($"{duplicates} already known");
-                if (outOfRange > 0) parts.Add($"{outOfRange} past or too far ahead");
+                if (past > 0 || tooFar > 0) parts.Add(RangeNote(past, tooFar)[2..]);
                 if (merged > 0) parts.Add($"{Plural(merged, "more date")} folded into repeating events");
                 return string.Join(", ", parts) + ".";
             }
@@ -330,7 +332,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     $"{result.Added.Count} new",
                 };
                 if (result.Duplicates > 0) parts.Add($"{result.Duplicates} already known");
-                if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
+                if (result.Past > 0 || result.TooFar > 0) parts.Add(RangeNote(result.Past, result.TooFar)[2..]);
                 if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
                 if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
                 if (feed.Unsupported > 0) parts.Add($"{feed.Unsupported} repeat in a way the calendar can't hold (add those by hand)");
@@ -380,7 +382,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 run.EventsFound += fromCalendar.Added.Count;
                 var parts = new List<string> { $"{Plural(listed.Count, "event")} in the page's events calendar", $"{fromCalendar.Added.Count} new" };
                 if (fromCalendar.Duplicates > 0) parts.Add($"{fromCalendar.Duplicates} already known");
-                if (fromCalendar.OutOfRange > 0) parts.Add($"{fromCalendar.OutOfRange} past or too far ahead");
+                if (fromCalendar.Past > 0 || fromCalendar.TooFar > 0) parts.Add(RangeNote(fromCalendar.Past, fromCalendar.TooFar)[2..]);
                 if (fromCalendar.LinksAdded > 0 || fromCalendar.Updated > 0) parts.Add(LinksNote(fromCalendar)[2..]);
                 if (fromCalendar.Merged > 0) parts.Add($"{Plural(fromCalendar.Merged, "more date")} folded into repeating events");
                 if (config.OtherSources.Count > 0) parts.Add($"events from {string.Join(", ", config.OtherSources)} were skipped (not readable yet)");
@@ -419,7 +421,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     $"{result.Added.Count} new",
                 };
                 if (known > 0) parts.Add($"{known} already known");
-                if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
+                if (result.Past > 0 || result.TooFar > 0) parts.Add(RangeNote(result.Past, result.TooFar)[2..]);
                 if (wall.Unplaced.Count > 0)
                 {
                     parts.Add($"{wall.Unplaced.Count} left out because the city isn't known ({string.Join("; ", wall.Unplaced.Take(5))})");
@@ -509,7 +511,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 run.EventsFound += result.Added.Count;
                 var parts = new List<string> { $"{Plural(shows.Count, "show")} on the Stranger Tickets calendar", $"{result.Added.Count} new" };
                 if (result.Duplicates > 0) parts.Add($"{result.Duplicates} already known");
-                if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
+                if (result.Past > 0 || result.TooFar > 0) parts.Add(RangeNote(result.Past, result.TooFar)[2..]);
                 if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
                 if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
                 if (unreadable > 0) parts.Add($"{unreadable} without details (their page didn't open)");
@@ -558,7 +560,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 run.EventsFound += result.Added.Count;
                 var parts = new List<string> { $"{Plural(opened, "event page")} read, {result.Added.Count} new" };
                 if (result.Duplicates > 0) parts.Add($"{result.Duplicates} already known");
-                if (result.OutOfRange > 0) parts.Add($"{result.OutOfRange} past or too far ahead");
+                if (result.Past > 0 || result.TooFar > 0) parts.Add(RangeNote(result.Past, result.TooFar)[2..]);
                 if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
                 if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
                 if (unreadable > 0) parts.Add($"{unreadable} without event data");
@@ -616,6 +618,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     run.EventsFound += direct.Added.Count;
                     return $"{Plural(listed.Count, "upcoming event")} on the page, {direct.Added.Count} new" +
                            (direct.Duplicates > 0 ? $", {direct.Duplicates} already known" : "") +
+                           RangeNote(direct.Past, direct.TooFar) +
                            LinksNote(direct) +
                            (direct.Merged > 0 ? $", {Plural(direct.Merged, "more date")} folded into repeating events." : ".");
                 }
@@ -635,7 +638,8 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     run.PostsRead++;
                     run.EventsFound += regular.Added.Count;
                     return $"{Plural(nights.Count, "regular night")} on the page, {regular.Added.Count} new" +
-                           (regular.Duplicates > 0 ? $", {regular.Duplicates} already known" : "") + LinksNote(regular) + ".";
+                           (regular.Duplicates > 0 ? $", {regular.Duplicates} already known" : "") +
+                           RangeNote(regular.Past, regular.TooFar) + LinksNote(regular) + ".";
                 }
 
                 // schema.org event data for search engines (like Massive's calendar): read directly, every time.
@@ -648,7 +652,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     run.EventsFound += fromData.Added.Count;
                     return $"{Plural(structured.Count, "event")} in the page's event data, {fromData.Added.Count} new" +
                            (fromData.Duplicates > 0 ? $", {fromData.Duplicates} already known" : "") +
-                           (fromData.OutOfRange > 0 ? $", {fromData.OutOfRange} past or too far ahead" : "") +
+                           RangeNote(fromData.Past, fromData.TooFar) +
                            LinksNote(fromData) +
                            (fromData.Merged > 0 ? $", {Plural(fromData.Merged, "more date")} folded into repeating events." : ".");
                 }
@@ -682,7 +686,7 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                     run.EventsFound += fromPartiful.Added.Count;
                     var parts = new List<string> { $"{Plural(partiful.Count, "Partiful event")} linked", $"{fromPartiful.Added.Count} new" };
                     if (fromPartiful.Duplicates > 0) parts.Add($"{fromPartiful.Duplicates} already known");
-                    if (fromPartiful.OutOfRange > 0) parts.Add($"{fromPartiful.OutOfRange} past or too far ahead");
+                    if (fromPartiful.Past > 0 || fromPartiful.TooFar > 0) parts.Add(RangeNote(fromPartiful.Past, fromPartiful.TooFar)[2..]);
                     if (fromPartiful.LinksAdded > 0 || fromPartiful.Updated > 0) parts.Add(LinksNote(fromPartiful)[2..]);
                     if (fromPartiful.Merged > 0) parts.Add($"{Plural(fromPartiful.Merged, "more date")} folded into repeating events");
                     if (unreadable > 0) parts.Add($"{unreadable} couldn't be read or aren't public");
@@ -822,6 +826,10 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
     };
 
     private static string Plural(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
+
+    // ", 3 past, 2 too far ahead": found events left out because of their date, or "" when none were.
+    private static string RangeNote(int past, int tooFar) =>
+        (past > 0 ? $", {past} past" : "") + (tooFar > 0 ? $", {tooFar} too far ahead" : "");
 
     // ", 3 links added to events already on the calendar", or "" when none were.
     private static string LinksNote(AddResult result) =>

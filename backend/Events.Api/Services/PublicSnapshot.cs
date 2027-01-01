@@ -99,7 +99,7 @@ public class PublicSnapshot(
         await UploadAsync("events.json", JsonSerializer.SerializeToUtf8Bytes(events.Select(EventResponse.From).ToList(), options), ct);
         await UploadAsync("categories.json", JsonSerializer.SerializeToUtf8Bytes(categories.Select(CategoryResponse.From).ToList(), options), ct);
         await UploadAsync("locations.json", JsonSerializer.SerializeToUtf8Bytes(
-            locations.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).Select(LocationResponse.From).ToList(), options), ct);
+            locations.OrderBy(l => EventLimits.LocationSortKey(l.Name), StringComparer.OrdinalIgnoreCase).Select(LocationResponse.From).ToList(), options), ct);
         await UploadAsync("taglines.json", JsonSerializer.SerializeToUtf8Bytes(taglines.Select(TaglineResponse.From).ToList(), options), ct);
 
         logger.LogInformation("Public calendar snapshot written: {Events} events, {Categories} categories, {Locations} locations",

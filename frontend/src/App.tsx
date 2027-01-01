@@ -13,7 +13,7 @@ import { useAdmin } from './auth/adminContext';
 import { isAdminAddress } from './launch';
 import { botApi, suggestionsApi, type Suggestion } from './api/bot';
 import { categoriesApi, type Category } from './api/categories';
-import { isWebUrl, locationsApi, sameLocation, type Location } from './api/locations';
+import { compareLocations, isWebUrl, locationsApi, sameLocation, type Location } from './api/locations';
 import {
   categoriesOf,
   categoryBackground,
@@ -376,7 +376,7 @@ function App() {
       const name = event.location?.trim();
       if (name && !names.some((n) => sameLocation(n, name))) names.push(name);
     }
-    return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    return names.sort(compareLocations);
   }, [locations, events]);
 
   // The same places by neighborhood (by name), the ones without a neighborhood last.

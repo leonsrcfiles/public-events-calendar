@@ -53,6 +53,12 @@ export const normalizeLocation = (name: string) => name.trim().split(/\s+/).filt
 export const sameLocation = (a: string, b: string) =>
   normalizeLocation(a).toLowerCase() === normalizeLocation(b).toLowerCase();
 
+/** Alphabetical order for location names, ignoring a leading "The" ("The Cuff" sorts under C). Same rule as the API. */
+export const compareLocations = (a: string, b: string) => {
+  const key = (name: string) => normalizeLocation(name).replace(/^the /i, '');
+  return key(a).localeCompare(key(b), undefined, { sensitivity: 'base' });
+};
+
 /** "@PonySeattle", "ponyseattle" or an instagram.com profile link → "ponyseattle"; '' when blank; null if not valid. */
 export function normalizeInstagram(value: string): string | null {
   let s = value.trim();

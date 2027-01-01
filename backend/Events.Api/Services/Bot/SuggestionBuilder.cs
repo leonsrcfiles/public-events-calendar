@@ -69,10 +69,12 @@ public sealed partial record KnownEvent(
 }
 
 /// <summary>What happened to the events found on one events page.</summary>
+/// <param name="Past">Found events whose date has passed.</param>
+/// <param name="TooFar">Found events further ahead than the bot looks (EventBot:MaxDaysAhead).</param>
 /// <param name="Merged">Dates folded into a repeating suggestion (see RepeatFinder), beyond its first date.</param>
 /// <param name="LinksAdded">Calendar events that had no link and got the one found for them.</param>
 /// <param name="Updated">Known events (waiting or on the calendar) whose description or flyer was updated from the venue.</param>
-public record AddResult(List<EventSuggestion> Added, int Duplicates, int OutOfRange, int Merged = 0, int LinksAdded = 0, int Updated = 0);
+public record AddResult(List<EventSuggestion> Added, int Duplicates, int Past, int TooFar, int Merged = 0, int LinksAdded = 0, int Updated = 0);
 
 /// <summary>
 /// A repeating event on the calendar (Leon's request, Dec 11). A found event with a similar title at the same location,
@@ -273,7 +275,7 @@ public class SuggestionBuilder
         Func<string, CancellationToken, Task<byte[]?>>? download = null)
     {
         var added = new List<EventSuggestion>();
-        int duplicates = 0, outOfRange = 0, linksAdded = 0, updated = 0;
+        int duplicates = 0, past = 0, tooFar = 0, linksAdded = 0, updated = 0;
         var refresh = CanRefresh(sourceKey);
         var seriesFound = new Dictionary<KnownSeries, List<FoundEvent>>();
         var savedImages = new Dictionary<int, string>();
@@ -309,7 +311,8 @@ public class SuggestionBuilder
             var date = DateOnly.FromDateTime(f.Start);
             if (date < Today || date > lastDay)
             {
-                outOfRange++;
+                if (date < Today) past++;
+                else tooFar++;
                 continue;
             }
 
@@ -429,7 +432,7 @@ public class SuggestionBuilder
             if (refresh && next is not null && await RefreshEventAsync(s.Id, next, download, ct)) updated++;
         }
 
-        return new AddResult(added, duplicates, outOfRange, merged, linksAdded, updated);
+        return new AddResult(added, duplicates, past, tooFar, merged, linksAdded, updated);
     }
 
     /// <summary>Flyer files replaced by newer ones this check, to delete once saved if nothing else uses them. Clears them.</summary>
