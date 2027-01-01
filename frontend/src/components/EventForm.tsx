@@ -336,8 +336,9 @@ export function EventForm({
     const close = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setZoomed(false);
     };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
+    // (Capturing, like Dialog's: that one doesn't let Escape through any further.)
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
   }, [zoomed]);
 
   const shape = image && imageShape?.image === image ? imageShape.shape : 'square';

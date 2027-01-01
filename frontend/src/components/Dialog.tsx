@@ -39,11 +39,15 @@ export function Dialog({ backdropClass, className, label, labelledBy, onClose, c
     ref.current?.focus({ preventScroll: true });
 
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape' && open[open.length - 1] === id) close.current();
+      if (e.key !== 'Escape' || open[open.length - 1] !== id) return;
+      // Only this window: the calendar's own pop-up of a day's events (if this was opened from it) stays up.
+      e.stopPropagation();
+      close.current();
     };
-    document.addEventListener('keydown', onKey);
+    // (Capturing on window: before the calendar's own listener on document.)
+    window.addEventListener('keydown', onKey, true);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       open.splice(open.indexOf(id), 1);
       if (before?.isConnected) before.focus({ preventScroll: true });
     };
@@ -72,6 +76,8 @@ export function Dialog({ backdropClass, className, label, labelledBy, onClose, c
       className={backdropClass}
       onMouseDown={(e) => {
         pressedOutside.current = e.target === e.currentTarget;
+        // The calendar closes its pop-up of a day's events on any press outside it: presses in this window don't count.
+        e.stopPropagation();
       }}
       onClick={(e) => {
         if (closeOnClick || (pressedOutside.current && e.target === e.currentTarget)) onClose();
