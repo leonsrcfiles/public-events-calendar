@@ -1091,6 +1091,9 @@ function App() {
                     );
                   })()}
                 </span>
+                {locationOf(selectedEvent)?.about && (
+                  <p className="location-about-text">{locationOf(selectedEvent)?.about}</p>
+                )}
               </div>
             )}
 

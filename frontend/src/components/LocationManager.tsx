@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
-import { compareLocations, isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
+import { ABOUT_MAX, compareLocations, isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
 import { neighborhoodsApi, type Neighborhood } from '../api/neighborhoods';
 import { AutoCategories } from './AutoCategories';
 import { useCloseGuard } from './closeGuard';
@@ -25,10 +25,11 @@ type Draft = {
   instagram: string;
   neighborhood: string;
   categories: string[];
+  about: string;
 };
 
 const plural = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
-const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '', categories: [] };
+const EMPTY: Draft = { name: '', address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '', categories: [], about: '' };
 const NEIGHBORHOOD_MAX = 60;
 
 export function LocationManager({ locations, categories, events, getAccessToken, onChanged, onClose }: Props) {
@@ -91,6 +92,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       instagram: l.instagram ?? '',
       neighborhood: l.neighborhood ?? '',
       categories: l.categories ?? [],
+      about: l.about ?? '',
     };
   const isDirty = (l: Location) => {
     const d = draftFor(l);
@@ -101,7 +103,8 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       d.eventsUrl.trim() !== l.eventsUrl ||
       (normalizeInstagram(d.instagram) ?? d.instagram) !== (l.instagram ?? '') ||
       d.neighborhood !== (l.neighborhood ?? '') ||
-      d.categories.join() !== (l.categories ?? []).join()
+      d.categories.join() !== (l.categories ?? []).join() ||
+      d.about.trim() !== (l.about ?? '')
     );
   };
   useCloseGuard(
@@ -158,6 +161,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       instagram: normalizeInstagram(draft.instagram) ?? '',
       neighborhood: draft.neighborhood,
       categories: draft.categories,
+      about: draft.about.trim(),
     };
     if (await run((t) => locationsApi.update(l.id, input, t))) clearDraft(l.id);
   }
@@ -184,6 +188,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       instagram: normalizeInstagram(newLocation.instagram) ?? '',
       neighborhood: newLocation.neighborhood,
       categories: newLocation.categories,
+      about: newLocation.about.trim(),
     };
     if (await run((t) => locationsApi.create(input, t))) setNewLocation(EMPTY);
   }
@@ -251,6 +256,21 @@ export function LocationManager({ locations, categories, events, getAccessToken,
     <AutoCategories categories={categories} names={names} onPick={onPick} label={label} />
   );
 
+  // The text visitors see about the place. It grows as you type; Enter starts a new line.
+  const aboutBox = (value: string, onChange: (about: string) => void, label: string) => (
+    <label className="location-about">
+      <span className="location-categories-label">About</span>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={1}
+        maxLength={ABOUT_MAX}
+        placeholder="A few words for visitors (optional)"
+        aria-label={label}
+      />
+    </label>
+  );
+
   async function mergeStray(name: string) {
     const into = locations.find((l) => String(l.id) === mergeTargets[name]);
     if (!into) {
@@ -269,7 +289,8 @@ export function LocationManager({ locations, categories, events, getAccessToken,
         (business or creator accounts that aren’t age-restricted). The bot checks both when you press Check now.
         Renaming a location renames it on its events too. Auto categories are added when you pick the location for an
         event (or review one the bot found there), and you can take them off that event. Events already on the
-        calendar don’t change.
+        calendar don’t change. About is your own text on the place: visitors see it under the location when they open
+        an event there.
       </p>
 
       <div className="location-row location-head" aria-hidden="true">
@@ -341,6 +362,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
           (names) => setNewLocation((d) => ({ ...d, categories: names })),
           'New location auto categories',
         )}
+        {aboutBox(newLocation.about, (about) => setNewLocation((d) => ({ ...d, about })), 'About the new location')}
       </form>
 
       <ol className="category-list">
@@ -441,6 +463,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
                 )}
               </span>
               {categoryPicker(draft.categories, (names) => setDraft(l, { categories: names }), `${l.name} auto categories`)}
+              {aboutBox(draft.about, (about) => setDraft(l, { about }), `About ${l.name}`)}
             </li>
           );
         })}
@@ -516,7 +539,7 @@ export function LocationManager({ locations, categories, events, getAccessToken,
               <button
                 type="button"
                 className="row-button"
-                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '', categories: [] }, t))}
+                onClick={() => void run((t) => locationsApi.create({ name, address: '', url: '', eventsUrl: '', instagram: '', neighborhood: '', categories: [], about: '' }, t))}
                 disabled={busy}
               >
                 Add to list

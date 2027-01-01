@@ -28,4 +28,8 @@ public class Location
     // Categories the event form adds by itself when an event is at this location: names from the category list,
     // comma-separated (like CalendarEvent.Categories), or empty. Admins can take them off an event.
     public string Categories { get; set; } = string.Empty;
+
+    // A few words about it, written by the admin and shown to visitors with its events, or empty. Plain text; line
+    // breaks are kept.
+    public string About { get; set; } = string.Empty;
 }

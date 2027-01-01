@@ -1789,6 +1789,38 @@ div.color-field {
   font-size: 11px;
 }
 
+/* Third line: the admin's text about the place, as tall as what's in it */
+.event-form .location-about {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 0;
+}
+
+.location-about .location-categories-label {
+  flex: none;
+}
+
+.event-form .location-about textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  field-sizing: content;
+}
+
+/* The same text in the event popup */
+.location-about-text {
+  margin: 6px 0 0;
+  color: #cfcac0;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 /* Neighborhoods list under the locations: two columns of name | count | button */
 .neighborhood-list {
   list-style: none;

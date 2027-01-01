@@ -30,7 +30,7 @@ export type SeoEvent = {
   recurrence: string
   excludedDates: string[]
 }
-export type SeoLocation = { name: string; address: string; url: string; neighborhood?: string }
+export type SeoLocation = { name: string; address: string; url: string; neighborhood?: string; about?: string }
 
 type Input = {
   events: SeoEvent[]
@@ -59,6 +59,15 @@ type Dated = { event: SeoEvent; at: Occurrence }
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+
+/** Plain text as paragraphs, one per line. */
+const paragraphs = (text: string) =>
+  text
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${escapeHtml(p)}</p>`)
+    .join('\n')
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
@@ -256,12 +265,7 @@ ${input.extraHtml ?? ''}
 ${over ? '<p><strong>This event is over.</strong> <a href="/events/">See what’s coming up</a>.</p>\n' : ''}<dl>${facts
         .map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`)
         .join('')}</dl>
-${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(`Flyer for ${event.title}`)}">\n` : ''}${event.description
-        .split(/\n+/)
-        .map((p) => p.trim())
-        .filter(Boolean)
-        .map((p) => `<p>${escapeHtml(p)}</p>`)
-        .join('\n')}
+${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(`Flyer for ${event.title}`)}">\n` : ''}${paragraphs(event.description)}
 <p>${isWebUrl(event.link) ? `<a class="button" href="${escapeHtml(event.link)}" rel="noopener">More info</a>` : ''}<a class="button" href="/">Open the calendar</a></p>
 ${kinds.length ? `<ul class="tags">${kinds.map((c) => `<li><a href="${categoryPath(c)}">${escapeHtml(capitalized(c))}</a></li>`).join('')}</ul>` : ''}
 </article>`,
@@ -294,6 +298,7 @@ ${kinds.length ? `<ul class="tags">${kinds.map((c) => `<li><a href="${categoryPa
 <p>${escapeHtml([venue.address, venue.neighborhood].filter(Boolean).join(' · '))}${
         isWebUrl(venue.url) ? ` · <a href="${escapeHtml(venue.url)}" rel="noopener">Their page</a>` : ''
       }</p>
+${paragraphs(venue.about ?? '')}
 ${list(between(live.filter((e) => sameName(e.location, venue.name)), today, addDays(today, PLACE_DAYS)))}`,
     })
   }

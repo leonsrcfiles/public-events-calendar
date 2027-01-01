@@ -16,6 +16,8 @@ export type Location = {
   neighborhood?: string;
   /** Categories the event form adds by itself to events here. Optional: older snapshots don't have it. */
   categories?: string[];
+  /** The admin's text about it, shown to visitors, or ''. Optional: older snapshots don't have it. */
+  about?: string;
 };
 
 export type LocationInput = {
@@ -28,7 +30,12 @@ export type LocationInput = {
   neighborhood: string;
   /** Names from the category list; [] for none. */
   categories: string[];
+  /** '' for none. */
+  about: string;
 };
+
+/** Longest text about a location (same as the API). */
+export const ABOUT_MAX = 1000;
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 

@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Events.Api.Data;
 
-// Adds the Neighborhoods table, Locations.Neighborhood and Locations.Categories to databases made before them, on SQLite
+// Adds the Neighborhoods table, Locations.Neighborhood, .Categories and .About to databases made before them, on SQLite
 // (local) and Azure SQL (no migrations yet: EnsureCreated doesn't add tables or columns to an existing database).
 // Runs first in DatabaseStartup, before anything reads whole Locations rows, and again from LocationSetup in case
 // that only just made the Locations table on an old SQLite file.
@@ -55,6 +55,14 @@ public static class NeighborhoodSetup
             db.Database.ExecuteSqlRaw(sqlite
                 ? """ALTER TABLE "Locations" ADD COLUMN "Categories" TEXT NOT NULL DEFAULT ''"""
                 : "ALTER TABLE [dbo].[Locations] ADD [Categories] nvarchar(700) NOT NULL CONSTRAINT [DF_Locations_Categories] DEFAULT N''");
+        }
+
+        // The admin's text about a location (Location.About).
+        if (TableExists(db, "Locations") && !ColumnExists(db, "Locations", "About"))
+        {
+            db.Database.ExecuteSqlRaw(sqlite
+                ? """ALTER TABLE "Locations" ADD COLUMN "About" TEXT NOT NULL DEFAULT ''"""
+                : "ALTER TABLE [dbo].[Locations] ADD [About] nvarchar(1000) NOT NULL CONSTRAINT [DF_Locations_About] DEFAULT N''");
         }
 
         if (created && !db.Neighborhoods.Any())

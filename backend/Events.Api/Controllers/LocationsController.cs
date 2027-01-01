@@ -101,6 +101,8 @@ public class LocationsController(EventsDbContext db, ILogger<LocationsController
             e.Location = target.Name;
             e.UpdatedUtc = DateTime.UtcNow;
         }
+        // Don't lose what the admin wrote about it when the other one has no text.
+        if (source is not null && target.About.Length == 0) target.About = source.About;
         if (source is not null) db.Locations.Remove(source);
 
         await db.SaveChangesAsync(ct);

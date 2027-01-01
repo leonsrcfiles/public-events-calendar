@@ -5,10 +5,10 @@ using Events.Api.Models;
 namespace Events.Api.Contracts;
 
 public record LocationResponse(int Id, string Name, string Address, string Url, string EventsUrl, string Instagram, string Neighborhood,
-    IReadOnlyList<string> Categories)
+    IReadOnlyList<string> Categories, string About)
 {
     public static LocationResponse From(Location l) =>
-        new(l.Id, l.Name, l.Address, l.Url, l.EventsUrl, l.Instagram, l.Neighborhood, EventCategories.Parse(l.Categories));
+        new(l.Id, l.Name, l.Address, l.Url, l.EventsUrl, l.Instagram, l.Neighborhood, EventCategories.Parse(l.Categories), l.About);
 }
 
 public class LocationRequest : IValidatableObject
@@ -38,6 +38,10 @@ public class LocationRequest : IValidatableObject
     // Categories to add by themselves to events here, from the category list (empty = none). Older clients don't
     // send them: null keeps the saved ones.
     public List<string>? Categories { get; set; }
+
+    // Optional text about it, shown to visitors ('' = none). Older clients don't send it: null keeps the saved one.
+    [StringLength(EventLimits.LocationAboutMax)]
+    public string? About { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -74,6 +78,7 @@ public class LocationRequest : IValidatableObject
         l.Url = Url?.Trim() ?? string.Empty;
         l.EventsUrl = EventsUrl?.Trim() ?? string.Empty;
         l.Instagram = Services.Bot.InstagramHandle.Normalize(Instagram) ?? string.Empty;
+        if (About is not null) l.About = About.ReplaceLineEndings("\n").Trim();
     }
 }
 

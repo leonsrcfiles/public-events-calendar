@@ -53,6 +53,7 @@ public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbCont
         location.Property(l => l.Instagram).HasMaxLength(Services.Bot.InstagramHandle.MaxLength);
         location.Property(l => l.Neighborhood).HasMaxLength(EventLimits.NeighborhoodMax).IsRequired();
         location.Property(l => l.Categories).HasMaxLength(EventLimits.CategoriesMax).IsRequired();
+        location.Property(l => l.About).HasMaxLength(EventLimits.LocationAboutMax).IsRequired();
 
         var source = modelBuilder.Entity<Source>();
         source.ToTable("Sources");
@@ -114,6 +115,7 @@ public static class EventLimits
     // All of an event's category names, comma-separated (EventCategories.MaxPerEvent × CategoryMax, plus commas).
     public const int CategoriesMax = 700;
     public const int LocationNameMax = 100;
+    public const int LocationAboutMax = 1000;
     public const int NeighborhoodMax = 60;
     public const int TaglineMax = 200;
     public const int UrlMax = 500;
