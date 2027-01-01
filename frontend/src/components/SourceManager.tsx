@@ -3,6 +3,7 @@ import type { Category } from '../api/categories';
 import { isWebUrl, normalizeLocation } from '../api/locations';
 import { sourcesApi, type Source, type SourceInput } from '../api/sources';
 import { AutoCategories } from './AutoCategories';
+import { useCloseGuard } from './closeGuard';
 
 type Props = {
   /** The managed category list, in display order. */
@@ -32,12 +33,6 @@ export function SourceManager({ categories, getAccessToken, onClose }: Props) {
     };
   }, [getAccessToken]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
   async function run(action: (token: string) => Promise<unknown>) {
     setBusy(true);
     setError(null);
@@ -59,6 +54,10 @@ export function SourceManager({ categories, getAccessToken, onClose }: Props) {
     const d = draftFor(s);
     return normalizeLocation(d.name) !== s.name || d.url.trim() !== s.url || d.categories.join() !== s.categories.join();
   };
+  useCloseGuard(
+    busy,
+    !!sources?.some(isDirty) || !!newSource.name.trim() || !!newSource.url.trim() || newSource.categories.length > 0,
+  );
   const setDraft = (s: Source, patch: Partial<SourceInput>) =>
     setDrafts((current) => ({ ...current, [s.id]: { ...draftFor(s), ...patch } }));
   const clearDraft = (id: number) =>

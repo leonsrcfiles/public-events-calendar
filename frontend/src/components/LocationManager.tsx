@@ -4,6 +4,7 @@ import type { CalendarEvent } from '../api/events';
 import { compareLocations, isWebUrl, locationsApi, normalizeInstagram, normalizeLocation, sameLocation, type Location } from '../api/locations';
 import { neighborhoodsApi, type Neighborhood } from '../api/neighborhoods';
 import { AutoCategories } from './AutoCategories';
+import { useCloseGuard } from './closeGuard';
 
 type Props = {
   locations: Location[];
@@ -51,12 +52,6 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
 
   const countFor = (name: string) => events.filter((e) => sameLocation(e.location, name)).length;
 
@@ -109,6 +104,13 @@ export function LocationManager({ locations, categories, events, getAccessToken,
       d.categories.join() !== (l.categories ?? []).join()
     );
   };
+  useCloseGuard(
+    busy,
+    locations.some(isDirty) ||
+      Object.values(newLocation).some((value) => value.length > 0) ||
+      neighborhoods.some((n) => (neighborhoodDrafts[n.id] ?? n.name) !== n.name) ||
+      newNeighborhood.trim() !== '',
+  );
   const setDraft = (l: Location, patch: Partial<Draft>) =>
     setDrafts((current) => ({ ...current, [l.id]: { ...draftFor(l), ...patch } }));
   const clearDraft = (id: number) =>
@@ -281,6 +283,66 @@ export function LocationManager({ locations, categories, events, getAccessToken,
         <span />
       </div>
 
+      <form className="location-row add-row" onSubmit={add}>
+        <input
+          value={newLocation.name}
+          onChange={(e) => setNewLocation((d) => ({ ...d, name: e.target.value }))}
+          placeholder="New location"
+          maxLength={100}
+          aria-label="New location name"
+        />
+        <input
+          value={newLocation.address}
+          onChange={(e) => setNewLocation((d) => ({ ...d, address: e.target.value }))}
+          placeholder="Address"
+          maxLength={300}
+          aria-label="New location address"
+        />
+        {neighborhoodPicker(
+          newLocation.neighborhood,
+          (name) => setNewLocation((d) => ({ ...d, neighborhood: name })),
+          'New location neighborhood',
+        )}
+        <span className="location-link">
+          <input
+            value={newLocation.url}
+            onChange={(e) => setNewLocation((d) => ({ ...d, url: e.target.value }))}
+            placeholder="https://…"
+            maxLength={500}
+            aria-label="New location link"
+          />
+        </span>
+        <span className="location-link">
+          <input
+            value={newLocation.eventsUrl}
+            onChange={(e) => setNewLocation((d) => ({ ...d, eventsUrl: e.target.value }))}
+            placeholder="https://…/events"
+            maxLength={500}
+            aria-label="New location events page"
+          />
+        </span>
+        <span className="location-link">
+          <input
+            value={newLocation.instagram}
+            onChange={(e) => setNewLocation((d) => ({ ...d, instagram: e.target.value }))}
+            placeholder="account"
+            maxLength={100}
+            aria-label="New location Instagram account"
+          />
+        </span>
+        <span className="row-count" />
+        <span className="location-actions">
+          <button type="submit" className="row-button" disabled={busy || !normalizeLocation(newLocation.name)}>
+            Add
+          </button>
+        </span>
+        {categoryPicker(
+          newLocation.categories,
+          (names) => setNewLocation((d) => ({ ...d, categories: names })),
+          'New location auto categories',
+        )}
+      </form>
+
       <ol className="category-list">
         {locations.map((l) => {
           const draft = draftFor(l);
@@ -383,66 +445,6 @@ export function LocationManager({ locations, categories, events, getAccessToken,
           );
         })}
       </ol>
-
-      <form className="location-row add-row" onSubmit={add}>
-        <input
-          value={newLocation.name}
-          onChange={(e) => setNewLocation((d) => ({ ...d, name: e.target.value }))}
-          placeholder="New location"
-          maxLength={100}
-          aria-label="New location name"
-        />
-        <input
-          value={newLocation.address}
-          onChange={(e) => setNewLocation((d) => ({ ...d, address: e.target.value }))}
-          placeholder="Address"
-          maxLength={300}
-          aria-label="New location address"
-        />
-        {neighborhoodPicker(
-          newLocation.neighborhood,
-          (name) => setNewLocation((d) => ({ ...d, neighborhood: name })),
-          'New location neighborhood',
-        )}
-        <span className="location-link">
-          <input
-            value={newLocation.url}
-            onChange={(e) => setNewLocation((d) => ({ ...d, url: e.target.value }))}
-            placeholder="https://…"
-            maxLength={500}
-            aria-label="New location link"
-          />
-        </span>
-        <span className="location-link">
-          <input
-            value={newLocation.eventsUrl}
-            onChange={(e) => setNewLocation((d) => ({ ...d, eventsUrl: e.target.value }))}
-            placeholder="https://…/events"
-            maxLength={500}
-            aria-label="New location events page"
-          />
-        </span>
-        <span className="location-link">
-          <input
-            value={newLocation.instagram}
-            onChange={(e) => setNewLocation((d) => ({ ...d, instagram: e.target.value }))}
-            placeholder="account"
-            maxLength={100}
-            aria-label="New location Instagram account"
-          />
-        </span>
-        <span className="row-count" />
-        <span className="location-actions">
-          <button type="submit" className="row-button" disabled={busy || !normalizeLocation(newLocation.name)}>
-            Add
-          </button>
-        </span>
-        {categoryPicker(
-          newLocation.categories,
-          (names) => setNewLocation((d) => ({ ...d, categories: names })),
-          'New location auto categories',
-        )}
-      </form>
 
       <div className="neighborhood-section">
         <h3>Neighborhoods</h3>

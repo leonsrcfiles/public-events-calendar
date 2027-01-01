@@ -22,6 +22,7 @@ import {
   readableTextColor,
   type CategoryColors,
 } from './categories';
+import { AdminDialog } from './components/AdminDialog';
 import { CategoryManager } from './components/CategoryManager';
 import { ContactPage } from './components/ContactPage';
 import { Dialog } from './components/Dialog';
@@ -494,6 +495,12 @@ function App() {
       }
       day?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
+  }
+
+  // Closing the event form without saving; a found event goes back to the review list.
+  function cancelForm() {
+    if (form?.suggestion) setReviewing(true);
+    setForm(null);
   }
 
   // "Delete" in the form of a found event: dismisses it (the bot won't suggest it again) and goes back to the list.
@@ -1144,122 +1151,107 @@ function App() {
       )}
 
       {managingCategories && admin.isAdmin && (
-        <div className="modal-backdrop">
-          <div className="event-modal wide">
-            <CategoryManager
-              categories={categories}
-              events={events}
-              getAccessToken={admin.getAccessToken}
-              onChanged={reloadCategoriesAndEvents}
-              onClose={() => setManagingCategories(false)}
-            />
-          </div>
-        </div>
+        <AdminDialog label="categories" onClose={() => setManagingCategories(false)}>
+          <CategoryManager
+            categories={categories}
+            events={events}
+            getAccessToken={admin.getAccessToken}
+            onChanged={reloadCategoriesAndEvents}
+            onClose={() => setManagingCategories(false)}
+          />
+        </AdminDialog>
       )}
 
       {managingTaglines && admin.isAdmin && (
-        <div className="modal-backdrop">
-          <div className="event-modal wide">
-            <TaglineManager
-              taglines={taglines}
-              getAccessToken={admin.getAccessToken}
-              onChanged={async () => {
-                const data = await taglinesApi.list();
-                setTaglines(data);
-                setTagline(pickTagline(data.map((t) => t.text), seattleToday()));
-              }}
-              onClose={() => setManagingTaglines(false)}
-            />
-          </div>
-        </div>
+        <AdminDialog label="taglines" onClose={() => setManagingTaglines(false)}>
+          <TaglineManager
+            taglines={taglines}
+            getAccessToken={admin.getAccessToken}
+            onChanged={async () => {
+              const data = await taglinesApi.list();
+              setTaglines(data);
+              setTagline(pickTagline(data.map((t) => t.text), seattleToday()));
+            }}
+            onClose={() => setManagingTaglines(false)}
+          />
+        </AdminDialog>
       )}
 
       {managingLocations && admin.isAdmin && (
-        <div className="modal-backdrop">
-          <div className="event-modal wide">
-            <LocationManager
-              locations={locations}
-              categories={categories}
-              events={events}
-              getAccessToken={admin.getAccessToken}
-              onChanged={reloadLocationsAndEvents}
-              onClose={() => setManagingLocations(false)}
-            />
-          </div>
-        </div>
+        <AdminDialog label="locations" onClose={() => setManagingLocations(false)}>
+          <LocationManager
+            locations={locations}
+            categories={categories}
+            events={events}
+            getAccessToken={admin.getAccessToken}
+            onChanged={reloadLocationsAndEvents}
+            onClose={() => setManagingLocations(false)}
+          />
+        </AdminDialog>
       )}
 
       {managingSources && admin.isAdmin && (
-        <div className="modal-backdrop">
-          <div className="event-modal wide">
-            <SourceManager
-              categories={categories}
-              getAccessToken={admin.getAccessToken}
-              onClose={() => setManagingSources(false)}
-            />
-          </div>
-        </div>
+        <AdminDialog label="sources" onClose={() => setManagingSources(false)}>
+          <SourceManager
+            categories={categories}
+            getAccessToken={admin.getAccessToken}
+            onClose={() => setManagingSources(false)}
+          />
+        </AdminDialog>
       )}
 
       {reviewing && admin.isAdmin && !form && (
-        <div className="modal-backdrop">
-          <div className="event-modal wide">
-            <ReviewQueue
-              categories={categories}
-              locations={locations}
-              getAccessToken={admin.getAccessToken}
-              onReview={(suggestion) => {
-                setReviewing(false);
-                setForm({ event: null, suggestion });
-              }}
-              onPendingChange={setPendingCount}
-              onAdded={(added) => setEvents((current) => [...current, ...added])}
-              onClose={() => setReviewing(false)}
-            />
-          </div>
-        </div>
+        <AdminDialog label="events to review" onClose={() => setReviewing(false)}>
+          <ReviewQueue
+            categories={categories}
+            locations={locations}
+            getAccessToken={admin.getAccessToken}
+            onReview={(suggestion) => {
+              setReviewing(false);
+              setForm({ event: null, suggestion });
+            }}
+            onPendingChange={setPendingCount}
+            onAdded={(added) => setEvents((current) => [...current, ...added])}
+            onClose={() => setReviewing(false)}
+          />
+        </AdminDialog>
       )}
 
       {form && (
-        <div className="modal-backdrop">
-          <div className="event-modal wide">
-            <EventForm
-              key={form.suggestion?.id ?? form.detach?.key ?? form.event?.id ?? 'new'}
-              event={form.event}
-              draft={
-                form.suggestion
-                  ? draftFrom(form.suggestion)
-                  : form.detach
-                    ? { ...form.detach, recurrence: '', excludedDates: [] }
-                    : undefined
-              }
-              heading={
-                form.suggestion
-                  ? 'Add found event'
-                  : form.detach
-                    ? `Change ${formatDay(form.detach.date)} only`
-                    : undefined
-              }
-              allowRepeat={!form.detach}
-              submitLabel={form.detach ? 'Save this date' : undefined}
-              initialDate={form.initialDate}
-              categories={categories}
-              locations={locations}
-              // Found events start with their location's categories (removable, like the rest).
-              addLocationCategories={!!form.suggestion}
-              getAccessToken={admin.getAccessToken}
-              eventsOn={eventsOn}
-              excludeId={form.event?.id ?? form.detach?.series.id}
-              onSave={handleSave}
-              onCancel={() => {
-                if (form.suggestion) setReviewing(true);
-                setForm(null);
-              }}
-              // A found event can be deleted right from its form: it leaves the review list (same as Dismiss).
-              onDelete={form.suggestion ? () => deleteSuggestion(form.suggestion!) : undefined}
-            />
-          </div>
-        </div>
+        <AdminDialog label="event form" onClose={cancelForm}>
+          <EventForm
+            key={form.suggestion?.id ?? form.detach?.key ?? form.event?.id ?? 'new'}
+            event={form.event}
+            draft={
+              form.suggestion
+                ? draftFrom(form.suggestion)
+                : form.detach
+                  ? { ...form.detach, recurrence: '', excludedDates: [] }
+                  : undefined
+            }
+            heading={
+              form.suggestion
+                ? 'Add found event'
+                : form.detach
+                  ? `Change ${formatDay(form.detach.date)} only`
+                  : undefined
+            }
+            allowRepeat={!form.detach}
+            submitLabel={form.detach ? 'Save this date' : undefined}
+            initialDate={form.initialDate}
+            categories={categories}
+            locations={locations}
+            // Found events start with their location's categories (removable, like the rest).
+            addLocationCategories={!!form.suggestion}
+            getAccessToken={admin.getAccessToken}
+            eventsOn={eventsOn}
+            excludeId={form.event?.id ?? form.detach?.series.id}
+            onSave={handleSave}
+            onCancel={cancelForm}
+            // A found event can be deleted right from its form: it leaves the review list (same as Dismiss).
+            onDelete={form.suggestion ? () => deleteSuggestion(form.suggestion!) : undefined}
+          />
+        </AdminDialog>
       )}
     </div>
   );

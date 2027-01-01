@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { taglinesApi, type Tagline } from '../api/taglines';
+import { useCloseGuard } from './closeGuard';
 
 type Props = {
   taglines: Tagline[];
@@ -19,12 +20,6 @@ export function TaglineManager({ taglines, getAccessToken, onChanged, onClose }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
   async function run(action: (token: string) => Promise<unknown>) {
     setBusy(true);
     setError(null);
@@ -41,6 +36,7 @@ export function TaglineManager({ taglines, getAccessToken, onChanged, onClose }:
   }
 
   const draftFor = (t: Tagline) => drafts[t.id] ?? t.text;
+  useCloseGuard(busy, newText.trim() !== '' || taglines.some((t) => draftFor(t).trim() !== t.text));
   const clearDraft = (id: number) =>
     setDrafts((current) => {
       const next = { ...current };

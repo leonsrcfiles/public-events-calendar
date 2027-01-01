@@ -6,6 +6,7 @@ import type { Location } from '../api/locations';
 import { sourcesApi, type Source } from '../api/sources';
 import { categoryBackground, normalizeCategory, readableTextColor } from '../categories';
 import { describeRecurrence } from '../recurrence';
+import { useCloseGuard } from './closeGuard';
 
 type Props = {
   categories: Category[];
@@ -94,11 +95,7 @@ export function ReviewQueue({ categories, locations, getAccessToken, onReview, o
     if (items) onPendingChange(items.length);
   }, [items, onPendingChange]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
+  useCloseGuard(busy, false);
 
   async function checkNow() {
     setBusy(true);

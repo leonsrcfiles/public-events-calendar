@@ -31,6 +31,7 @@ import {
   type MonthlyDay,
   type RepeatRule,
 } from '../recurrence';
+import { useCloseGuard } from './closeGuard';
 
 /** An event already on the calendar, as listed beside the form for the start date. */
 export type DayEvent = {
@@ -183,6 +184,15 @@ export function EventForm({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Anything changed since the form opened: closing it asks first.
+  const values = JSON.stringify([
+    title, start, end, timeUnknown, picked, category, color, location, description, image, link,
+    rule, endMode, until, count, skipped,
+  ]);
+  const [openedWith] = useState(values);
+  // (While the image is shown full screen, Escape closes only that.)
+  useCloseGuard(saving || uploading || zoomed, values !== openedWith);
 
   // Moving the start keeps a repeat that follows it (the start's weekday, or its day/weekday of the month).
   function handleStartChange(value: string) {

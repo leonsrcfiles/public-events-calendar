@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { categoriesApi, normalizeKeywords, type Category } from '../api/categories';
 import type { CalendarEvent } from '../api/events';
 import {
@@ -11,6 +11,7 @@ import {
   sameGroup,
   type CategoryGroup,
 } from '../categories';
+import { useCloseGuard } from './closeGuard';
 
 type Props = {
   categories: Category[];
@@ -122,12 +123,6 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
   // How many events use each category name.
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -180,6 +175,12 @@ export function CategoryManager({ categories, events, getAccessToken, onChanged,
       normalizeKeywords(d.keywords) !== (c.keywords ?? '')
     );
   };
+  useCloseGuard(
+    busy,
+    categories.some(isDirty) ||
+      groupNames.some((name) => (groupDrafts[name] ?? name) !== name) ||
+      [newName, newKeywords, newGroup].some((text) => text.trim() !== ''),
+  );
   const setDraft = (c: Category, patch: Partial<Draft>) =>
     setDrafts((current) => ({ ...current, [c.id]: { ...draftFor(c), ...patch } }));
   const clearDraft = (id: number) =>

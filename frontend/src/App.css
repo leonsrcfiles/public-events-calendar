@@ -1112,6 +1112,28 @@ button:disabled {
   overflow-y: auto;
 }
 
+/* Admin screens: a little more room beside them to click, and a × that stays in the corner while scrolling */
+.modal-backdrop:has(.admin-dialog) {
+  padding-left: clamp(20px, 4vw, 64px);
+  padding-right: clamp(20px, 4vw, 64px);
+}
+
+.admin-dialog-close {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  height: 0;
+}
+
+.admin-dialog-close .modal-close {
+  top: -30px;
+  /* Inside the window's side margin, so it never covers a row's buttons */
+  right: -32px;
+  width: 31px;
+  height: 44px;
+  padding: 0;
+}
+
 .event-form h2 {
   margin: 0 0 22px;
 }
@@ -1582,6 +1604,13 @@ div.color-field {
 .add-row {
   border-bottom: 0;
   padding-top: 12px;
+}
+
+/* A new location is added above the list */
+.location-row.add-row {
+  margin-bottom: 10px;
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--line-strong);
 }
 
 @media (max-width: 600px) {
@@ -3219,4 +3248,71 @@ a.public-label:focus-visible {
 .cal-list-head:hover .cal-list-toggle {
   color: var(--white);
   text-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+}
+
+/* ───────────── Phones: a day opened from its "+3" shows buttons big enough to tap ───────────── */
+
+@media (max-width: 600px) {
+  /* Nearly the width of the screen, whichever day it belongs to */
+  body > [role='dialog'][data-date] {
+    left: 12px !important;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+
+  body > [role='dialog'][data-date] .cal-dayhead {
+    min-height: 48px;
+    padding: 0 0 0 12px;
+    font-size: 15px;
+    color: var(--ink);
+  }
+
+  body > [role='dialog'][data-date] .cal-dayhead button {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+  }
+
+  body > [role='dialog'][data-date] [role='list'] {
+    display: grid;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  body > [role='dialog'][data-date] .cal-event {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    margin: 0;
+    padding: 6px 10px;
+  }
+
+  body > [role='dialog'][data-date] .block-event.is-compact {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  body > [role='dialog'][data-date] .cal-dayhead * {
+    color: inherit;
+  }
+
+  /* The "+3" itself */
+  .calendar-panel .cal-day [aria-haspopup='dialog'] {
+    display: grid;
+    place-items: center;
+    min-height: 30px;
+    font-size: 14px;
+  }
+
+  /* Week list: taller day headings too */
+  .calendar-panel .cal-list-toggle {
+    min-height: 48px;
+  }
+
+  .cal-list-arrow {
+    width: 20px;
+    font-size: 20px;
+  }
 }

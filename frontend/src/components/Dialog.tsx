@@ -26,6 +26,8 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 export function Dialog({ backdropClass, className, label, labelledBy, onClose, closeOnClick = false, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  // The press started outside too: selecting text in a box and letting go outside the window doesn't close it.
+  const pressedOutside = useRef(false);
   useEffect(() => {
     close.current = onClose;
   }, [onClose]);
@@ -66,7 +68,15 @@ export function Dialog({ backdropClass, className, label, labelledBy, onClose, c
   }
 
   return (
-    <div className={backdropClass} onClick={onClose}>
+    <div
+      className={backdropClass}
+      onMouseDown={(e) => {
+        pressedOutside.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (closeOnClick || (pressedOutside.current && e.target === e.currentTarget)) onClose();
+      }}
+    >
       <div
         ref={ref}
         className={className}
