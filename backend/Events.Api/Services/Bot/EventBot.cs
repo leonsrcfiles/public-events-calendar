@@ -568,6 +568,33 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                 return string.Join(", ", parts) + ".";
             }
 
+            // A Wix site's event data (CC's). An event keeps the link it was first found with, so it's still recognised
+            // when the venue later gives it a page of its own.
+            async Task<string> CheckWixAsync(PageToCheck page, WixCollectionEvents.Result wix)
+            {
+                var links = (await db.EventSuggestions.AsNoTracking()
+                        .Where(x => x.SourceKey == SuggestionBuilder.WixSourceKey)
+                        .Select(x => x.SourceUrl)
+                        .ToListAsync(ct))
+                    .GroupBy(WixCollectionEvents.EventKey)
+                    .ToDictionary(g => g.Key, g => g.First());
+                var listed = wix.Events
+                    .Select(e => links.TryGetValue(WixCollectionEvents.EventKey(e.Link), out var link) ? e with { Link = link } : e)
+                    .ToList();
+
+                var result = await builder.AddAsync(listed, [], page.Location, page.Url, SuggestionBuilder.WixSourceKey, ct,
+                    (url, token) => DownloadOneAsync(imageHttp, url, EventImages.MaxBytes, token));
+                run.PostsRead++;
+                run.EventsFound += result.Added.Count;
+                var parts = new List<string> { $"{Plural(listed.Count, "event")} in the site's event data", $"{result.Added.Count} new" };
+                if (result.Duplicates > 0) parts.Add($"{result.Duplicates} already known");
+                if (result.Past > 0 || result.TooFar > 0) parts.Add(RangeNote(result.Past, result.TooFar)[2..]);
+                if (result.LinksAdded > 0 || result.Updated > 0) parts.Add(LinksNote(result)[2..]);
+                if (result.Merged > 0) parts.Add($"{Plural(result.Merged, "more date")} folded into repeating events");
+                if (wix.NotLoaded > 0) parts.Add($"{wix.NotLoaded} more on the site that the page doesn't show at first");
+                return string.Join(", ", parts) + ".";
+            }
+
             async Task<string> CheckPageAsync(PageToCheck page)
             {
                 if (IsInstagram(page.Url))
@@ -621,6 +648,13 @@ public class EventBot(IServiceScopeFactory scopes, IHostApplicationLifetime life
                            RangeNote(direct.Past, direct.TooFar) +
                            LinksNote(direct) +
                            (direct.Merged > 0 ? $", {Plural(direct.Merged, "more date")} folded into repeating events." : ".");
+                }
+
+                // A Wix site's own event data (CC's).
+                var wix = WixCollectionEvents.Parse(html, baseUri);
+                if (wix.Events.Count > 0)
+                {
+                    return await CheckWixAsync(page, wix);
                 }
 
                 // An EventsCalendar.co widget (like Asylum Collective's): its events load with JavaScript, so read its feed.

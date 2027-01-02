@@ -127,6 +127,10 @@ public class SuggestionBuilder
     /// is the show's ticket page. The flyer's address tells shows apart first (see EventBot).</summary>
     public const string FlyerWallSourceKey = "flyer-wall";
 
+    /// <summary>SourceKey of suggestions read from a Wix site's event data (WixCollectionEvents, CC's), where SourceUrl is
+    /// the event's page (or the events page) with the event's date and number added.</summary>
+    public const string WixSourceKey = "wix";
+
     /// <summary>SourceKey of a suggestion from an Instagram post whose caption names no date (its date is a placeholder,
     /// so it doesn't expire like the others: see EventBot.ExpirePastSuggestionsAsync).</summary>
     public const string InstagramNoDateSourceKey = "instagram-nodate";
@@ -138,7 +142,7 @@ public class SuggestionBuilder
     /// </summary>
     private static bool HasOwnPage(string sourceKey) =>
         sourceKey is ListedSourceKey or PartifulSourceKey or StructuredSourceKey or EventsCalendarSourceKey or FlyerWallSourceKey
-            or StrangerTicketsSourceKey;
+            or StrangerTicketsSourceKey or WixSourceKey;
 
     /// <summary>The suggested event's own page, to fill in the event form's link, or empty when there isn't one.</summary>
     /// Instagram posts count too (Leon's request), as the only link there is; a venue's own page replaces it later
@@ -219,7 +223,7 @@ public class SuggestionBuilder
                 s.Title, s.Start, s.End, s.Location, s.Recurrence,
                 Link = s.SourceKey == ListedSourceKey || s.SourceKey == PartifulSourceKey || s.SourceKey == StructuredSourceKey
                        || s.SourceKey == EventsCalendarSourceKey || s.SourceKey == FlyerWallSourceKey
-                       || s.SourceKey == StrangerTicketsSourceKey ? s.SourceUrl : "",
+                       || s.SourceKey == StrangerTicketsSourceKey || s.SourceKey == WixSourceKey ? s.SourceUrl : "",
                 s.Status, s.EventId, s.Id,
             })
             .ToListAsync(ct);

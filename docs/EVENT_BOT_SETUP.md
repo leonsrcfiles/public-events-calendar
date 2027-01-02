@@ -34,6 +34,8 @@ venue, and visitors never see the source in the location filter. A location's *E
      and the description from each show's page. Posters come from the venue's own website when it has them (the
      location's link or events page, and its "coming soon" page), else from the show's page. The venue's own website works as the events page too when
      it links to the calendar (https://www.wflmseattle.com/ does), and then next year's calendar is found by itself.
+   - **CC's (Wix)**: https://www.ccsseattle.com/calendar is read from the event data inside the page: exact times, host,
+     cover, description and flyer. Other Wix sites only work if they store their events the same way.
    - **Lists that link to a page per event** (like Quality Flea Center's https://qualityfleacenter.com/events) are read
      by opening those pages, when they have event data for search engines. Use the list of all coming events rather
      than a month calendar: the bot only sees what the page shows at first.
